@@ -53,6 +53,8 @@ import { applyDailyProductionTargetPatch } from './scripts/patch-daily-productio
 import { applyDailyTargetVisibilityPatch } from './scripts/patch-daily-target-visibility.mjs'
 import { applyTodayExpedienteDailyTargetPatch } from './scripts/patch-today-expediente-daily-target.mjs'
 
+import { applyExpeditionV13 } from './scripts/patch-expedition-v13.mjs'
+
 const root = fileURLToPath(new URL('./', import.meta.url))
 const payloadDir = fileURLToPath(new URL('./source-payloads/', import.meta.url))
 const payloadMap = [
@@ -138,6 +140,7 @@ applyTaskCalendarOnlyAudit(root)
 applyDailyProductionTargetPatch(root)
 applyDailyTargetVisibilityPatch(root)
 applyTodayExpedienteDailyTargetPatch(root)
+applyExpeditionV13(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {
