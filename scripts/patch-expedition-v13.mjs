@@ -22,7 +22,7 @@ export function applyExpeditionV13(root) {
     source=required(source,'    </header>','    </header>\n    <MeuExpediente office={office} update={update} owner={expedienteOwner} day={day} />','Meu Dia panel')
     return "import MeuExpediente from './MeuExpediente.jsx'\n"+source
   })
-  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V14.1.2'))
+  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V14.2'))
 }
 
 export function applyExpeditionV131(root) {
