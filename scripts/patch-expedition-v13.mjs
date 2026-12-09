@@ -22,7 +22,7 @@ export function applyExpeditionV13(root) {
     source=required(source,'    </header>','    </header>\n    <MeuExpediente office={office} update={update} owner={expedienteOwner} day={day} />','Meu Dia panel')
     return "import MeuExpediente from './MeuExpediente.jsx'\n"+source
   })
-  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V13.1.1'))
+  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V13.1.2'))
 }
 
 export function applyExpeditionV131(root) {
@@ -38,4 +38,39 @@ export function applyExpeditionV131(root) {
   source=source.slice(0,end)+'\n    </ExpeditionWorkVisibility>'+source.slice(end)
   source += "\nfunction ExpeditionWorkVisibility({closed, day, children}) {\n  return closed ? <details key={day} className=\"med-exp-collapsed-work\"><summary>Consultar atividades pendentes</summary><div>{children}</div></details> : <>{children}</>\n}\n"
   writeFileSync(path,source)
+}
+
+export function applyExpeditionV1312(root) {
+  const edit=(path,transform)=>{const file=root+path;const source=readFileSync(file,'utf8');if(source.includes('MED_EXPEDITION_V1312'))return;writeFileSync(file,transform(source))}
+  edit('src/components/OperationalCommandCenter.jsx',source=>{
+    source="import { resumeActivitySummary, currentExpeditionPriorities } from '../lib/expeditionPanel.js'\n"+source
+    source=required(source,'const expeditionClosed = expeditionIsClosed(expeditionForDay(office, expedienteOwner, day))','const expeditionClosed = expeditionIsClosed(expeditionForDay(office, expedienteOwner, day))\n  const expeditionPriorities = useMemo(()=>currentExpeditionPriorities(office,expedienteOwner,day),[office,expedienteOwner,day])','V13.1.2 active priorities')
+    source=required(source,'<ExpeditionWorkVisibility closed={expeditionClosed} day={day}>','<ExpeditionWorkVisibility closed={expeditionClosed} day={day} office={office}>','V13.1.2 summary props')
+    source=source.replaceAll('<WorkHorizonBoard office=', '<WorkHorizonBoard expeditionPriorities={expeditionPriorities} office=')
+    source=source.replaceAll('<PendingInbox office=', '<PendingInbox expeditionPriorities={expeditionPriorities} office=')
+    source=required(source,'function ExpeditionWorkVisibility({closed, day, children}) {\n  return closed ? <details key={day} className="med-exp-collapsed-work"><summary>Consultar atividades pendentes</summary><div>{children}</div></details> : <>{children}</>\n}',`// MED_EXPEDITION_V1312
+function ExpeditionWorkVisibility({closed,day,office,children}) {
+  if(!closed)return <>{children}</>
+  const counts=resumeActivitySummary(office,day)
+  const parts=[['task','tarefa','tarefas'],['process','processo','processos'],['obligation','obrigação','obrigações']]
+  return <details key={day} className="med-exp-collapsed-work med-exp-resume"><summary><span className="med-exp-resume-title"><strong>Atividades para retomar</strong><span>{counts.total} {counts.total===1?'atividade':'atividades'}</span></span><span className="med-exp-resume-counts">{parts.map(([key,one,many])=><span key={key}><b>{counts[key]}</b> {counts[key]===1?one:many}</span>)}</span></summary><div>{children}</div></details>
+}`,'V13.1.2 resume summary')
+    return source
+  })
+  edit('src/components/WorkHorizonBoard.jsx',source=>{
+    source="// MED_EXPEDITION_V1312\nimport ExpeditionPriorityMark from './ExpeditionPriorityMark.jsx'\n"+source
+    source=required(source,'function HorizonItem({ item,','function HorizonItem({ expeditionPriorities = [], item,','V13.1.2 work card props')
+    source=required(source,'export default function WorkHorizonBoard({ office,','export default function WorkHorizonBoard({ expeditionPriorities = [], office,','V13.1.2 board props')
+    source=required(source,'<strong>{item.title}</strong>','<strong>{item.title}</strong><ExpeditionPriorityMark item={item} priorities={expeditionPriorities} />','V13.1.2 work card label')
+    source=required(source,'<HorizonItem key={item.key}','<HorizonItem expeditionPriorities={expeditionPriorities} key={item.key}','V13.1.2 work card render')
+    return source
+  })
+  edit('src/components/PendingInbox.jsx',source=>{
+    source="// MED_EXPEDITION_V1312\nimport ExpeditionPriorityMark from './ExpeditionPriorityMark.jsx'\n"+source
+    source=required(source,'function PendingCard({ item,','function PendingCard({ expeditionPriorities = [], item,','V13.1.2 pending card props')
+    source=required(source,'export default function PendingInbox({ office,','export default function PendingInbox({ expeditionPriorities = [], office,','V13.1.2 pending inbox props')
+    source=required(source,'<strong>{item.title}</strong>','<strong>{item.title}</strong><ExpeditionPriorityMark item={item} priorities={expeditionPriorities} />','V13.1.2 pending label')
+    source=required(source,'<PendingCard key={itemIdentity(item)}','<PendingCard expeditionPriorities={expeditionPriorities} key={itemIdentity(item)}','V13.1.2 pending card render')
+    return source
+  })
 }

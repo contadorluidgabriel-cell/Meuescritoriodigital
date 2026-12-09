@@ -103,9 +103,9 @@ function usePanelPreference(context) {
   }
   return [expanded,change]
 }
-function CompactSummary({office,record}) {
-  if(!record)return <span className="med-exp-mini-empty">Produção registrada automaticamente</span>
-  return <div className="med-exp-mini" aria-label="Resumo da produção">{compactProduction(office,record).map(item=><span key={item.key}><strong>{item.value}</strong> {item.label}</span>)}</div>
+function CompactSummary({office,record,message='',emptyMessage='Produção registrada automaticamente'}) {
+  const items=compactProduction(office,record)
+  return <div className="med-exp-mini-stack"><div className="med-exp-mini" aria-label="Resumo da produção">{items.length?items.map(item=><span key={item.key}><strong>{item.value}</strong> {item.label}</span>):<span className="med-exp-mini-empty">{emptyMessage}</span>}</div>{message?<p className="med-exp-mini-phrase">{message}</p>:null}</div>
 }
 export default function MeuExpediente({office,update,owner,day=expeditionDay()}) {
   const [opening,setOpening]=useState(false),[closing,setClosing]=useState(false),[selected,setSelected]=useState([]),[manual,setManual]=useState('')
@@ -134,7 +134,7 @@ export default function MeuExpediente({office,update,owner,day=expeditionDay()})
         <span className="med-exp-toggle-text"><strong>Meu Expediente</strong><span>{status}</span></span>
         <span className="med-exp-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
       </button>
-      {!expanded?<CompactSummary office={office} record={record}/>:null}
+      {!expanded?<CompactSummary office={office} record={record} message={message.title} emptyMessage={isClosed?'Expediente registrado':'Produção registrada automaticamente'}/>:null}
       <div className="med-exp-header-actions">
         {opening?<button type="button" className="med-exp-secondary" onClick={cancelOpening}>Cancelar abertura</button>:isOpen?<button type="button" className="med-exp-secondary" onClick={()=>setClosing(v=>!v)}>{closing?'Cancelar fechamento':'Encerrar expediente'}</button>:<button type="button" className={isClosed?'med-exp-secondary':'med-exp-primary'} onClick={begin}>{isClosed?'Reabrir expediente':'Iniciar expediente'}</button>}
       </div>
@@ -158,8 +158,10 @@ export function ExpedienteHistory({office,access}) {
   if(!owner)return null
   const week=expeditionWeek(office,owner,day)
   return <section className="med-exp-panel med-exp-history" aria-label="Histórico de expedientes"><header><div><span className="med-exp-eyebrow">PRODUTIVIDADE</span><h2>Histórico de expedientes</h2><p>Produção por ciclo, dia e semana, sem controle de horas.</p></div></header>
-    <div className="med-exp-week"><b>Consolidado desta semana</b><p>{dateLabel(week.start)} a {dateLabel(week.end)} · {week.cycles} ciclos registrados</p><Production record={week}/></div>
-    {!records.length?<p>Nenhum expediente registrado.</p>:records.slice(0,limit).map(record=><details key={record.day} className="med-exp-details"><summary>{dateLabel(record.day)} · {statusLabel(record.status==='open'&&record.day<day?'unclosed':record.status)}</summary><Production record={record}/><Cycles record={record} office={office} day={day}/></details>)}
-    {records.length>limit?<button type="button" className="med-exp-secondary" onClick={()=>setLimit(n=>n+10)}>Ver mais expedientes</button>:null}
+    <div className="med-exp-week"><b>Consolidado desta semana</b><p>{dateLabel(week.start)} a {dateLabel(week.end)} · {week.cycles} ciclos registrados</p><CompactSummary office={office} record={week} emptyMessage="Nenhuma produção registrada nesta semana"/><details className="med-exp-details"><summary>Detalhes da produção semanal</summary><Production record={week}/></details></div>
+    <details className="med-exp-details med-exp-history-days"><summary>Consultar histórico diário ({records.length})</summary>
+      {!records.length?<p>Nenhum expediente registrado.</p>:records.slice(0,limit).map(record=><details key={record.day} className="med-exp-details"><summary>{dateLabel(record.day)} · {statusLabel(record.status==='open'&&record.day<day?'unclosed':record.status)}</summary><Production record={record}/><Cycles record={record} office={office} day={day}/></details>)}
+      {records.length>limit?<button type="button" className="med-exp-secondary" onClick={()=>setLimit(n=>n+10)}>Ver mais expedientes</button>:null}
+    </details>
   </section>
 }

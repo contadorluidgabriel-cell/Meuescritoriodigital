@@ -1,4 +1,6 @@
-import { expeditionSummary, activeExpeditionCycle, priorityResult } from './expedition.js'
+import { expeditionSummary, activeExpeditionCycle, priorityResult, expeditionForDay } from './expedition.js'
+import { buildWorkHorizon } from './workHorizons.js'
+import { selectWorkBoard } from './workBoardView.js'
 
 // This is a browser-only visual preference, not part of the shared office data.
 export function panelScope(owner,day,record) {
@@ -33,5 +35,23 @@ export function compactProduction(office,record) {
     const completed=cycle.priorities.filter(p=>priorityResult(office,p).state==='done').length
     result.push({key:'priorities',value:completed+'/'+cycle.priorities.length,label:'prioridades'})
   }
-  return result
+  return result.filter(item=>item.key==='priorities'||Number(item.value)>0)
+}
+
+// Match the existing Meu Dia board: one card per obligation, not one per CNPJ.
+export function resumeActivitySummary(office,day) {
+  const view=buildWorkHorizon(office,{day,horizon:'today'})
+  const {counts}=selectWorkBoard(view,{scope:'all',type:'operation'})
+  return {total:counts.operation||0,task:counts.task||0,process:counts.process||0,obligation:counts.obligation||0}
+}
+export function currentExpeditionPriorities(office,owner,day) {
+  const cycle=activeExpeditionCycle(expeditionForDay(office,owner,day))
+  if(!cycle)return []
+  return (cycle.priorities||[]).filter(p=>priorityResult(office,p).state==='pending')
+}
+// Obligation cards are grouped. Match by obligation ID, but preserve which
+// company was selected in the tooltip. Completed priorities never mark other CNPJs.
+export function matchingExpeditionPriorities(item,priorities=[]) {
+  if(!item?.id||!['task','process','obligation'].includes(item.type))return []
+  return priorities.filter(p=>p.type===item.type&&String(p.id)===String(item.id))
 }
