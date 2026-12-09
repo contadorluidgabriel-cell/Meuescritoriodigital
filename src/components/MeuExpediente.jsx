@@ -4,6 +4,7 @@ import { expeditionOwner, expeditionDay, expeditionForDay, expeditionRecords, ex
 import { buildWorkHorizon } from '../lib/workHorizons.js'
 import { linkProductivity } from '../lib/obligationProductivity.js'
 import './expedition-v13.css'
+import { OpeningRitual, ClosingRitual } from './ExpeditionRitual.jsx'
 
 const metrics=[['task','Tarefas concluídas'],['subtask','Subtarefas realizadas'],['process','Processos concluídos'],['step','Etapas de processos'],['obligation','Entregas de obrigações'],['manual','Registros manuais']]
 const kinds=Object.fromEntries(metrics)
@@ -140,10 +141,10 @@ export default function MeuExpediente({office,update,owner,day=expeditionDay()})
       </div>
     </header>
     <div id={detailsId} className="med-exp-expanded-content" hidden={!expanded}>
-      {expanded?<>{isClosed&&!opening?<div className="med-exp-recognition"><div className="med-exp-check" aria-hidden="true">✓</div><span className="med-exp-eyebrow">EXPEDIENTE ENCERRADO · {dateLabel(day)}</span><h2>{message.title}</h2><p>{message.body}</p></div>:<div className="med-exp-detail-intro"><span className="med-exp-eyebrow">{dateLabel(day)}</span><p><b>{message.title}</b> {message.body}</p></div>}
+      {expanded?<>{opening?<OpeningRitual office={office} record={record} day={day}/>:isClosed?<ClosingRitual office={office} record={record} day={day}/>:<div className="med-exp-detail-intro"><span className="med-exp-eyebrow">{dateLabel(day)}</span><p><b>{message.title}</b> {message.body}</p></div>}
       {opening?<><PriorityPicker priorities={selected} office={office} day={day} onChange={setSelected}/><div className="med-exp-actions"><button type="button" className="med-exp-secondary" onClick={cancelOpening}>Voltar</button><button type="button" className="med-exp-primary" onClick={open}>{isClosed?'Confirmar reabertura':'Confirmar abertura'}</button></div></>:null}
       {!opening&&isOpen?<><PriorityPicker priorities={cycle.priorities} office={office} day={day} onChange={updatePriorities}/><b className="med-exp-section-label">Realizado neste ciclo</b><Production record={cycle} removeManual={remove} showGoals/><details className="med-exp-details"><summary>Consolidado do dia</summary><Production record={record}/></details><ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
-      {!opening&&!isOpen&&isClosed?<><b className="med-exp-section-label">O que você realizou hoje</b><Production record={record}/><p className="med-exp-rest">Seu trabalho está registrado. As atividades pendentes continuam disponíveis para outro expediente.</p></>:null}
+      {!opening&&!isOpen&&isClosed?<details className="med-exp-details"><summary>Detalhes da produção do dia</summary><Production record={record}/></details>:null}
       {!opening&&!isOpen&&!isClosed?<><div className="med-exp-available"><strong>{operationalItems(office,day).length}</strong> registros operacionais disponíveis.</div>{record?<Production record={record} removeManual={remove}/>:<p>As atividades também serão contabilizadas se você esquecer de abrir o expediente.</p>}<ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
       {isOpen&&closing?<div className="med-exp-close"><div><strong>Confirmar fechamento?</strong><p>Você pode encerrar mesmo com prioridades pendentes. Seus prazos não serão alterados.</p></div><button type="button" className="med-exp-secondary" onClick={()=>setClosing(false)}>Voltar</button><button type="button" className="med-exp-primary" onClick={close}>Confirmar fechamento</button></div>:null}
       {!opening&&record?<Cycles record={record} office={office} day={day}/>:null}</>:null}
