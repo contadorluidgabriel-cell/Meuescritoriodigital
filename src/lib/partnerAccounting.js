@@ -1,4 +1,4 @@
-import { normalizeSharedCharge, sharedReceiver, sharedSplit } from './sharedWork.js'
+import { normalizeSharedCharge, sharedReceiver, sharedSplit, individualSettlements } from './sharedWork.js'
 import { paymentSummary } from './financePro.js'
 
 const cents = value => Math.round(Math.max(0, Number(value) || 0) * 100)
@@ -63,7 +63,7 @@ export function partnerForecast30Days(finance = [], clients = [], day = '') {
 // Acertos históricos marcados apenas como "Liquidado" continuam preservados,
 // sem se inventar uma movimentação bancária retroativa.
 export function partnerSettlementCash(charge = {}, client = {}) {
-  if (!received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
+  if (Array.isArray(charge.compartilhadoAcertos) || !received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
   const expected = expectedPartnerSettlement(charge, client)
   const actual = charge.compartilhadoAcertoPagamento
   if (!expected || !expected.valor || !actual?.data || !actual?.contaId) return null
@@ -85,10 +85,17 @@ export function partnerSettlementCash(charge = {}, client = {}) {
   }
 }
 
+// Individual records preserve their bank direction and amount even after the customer charge changes status.
+export function partnerSettlementCashRows(charge={},client={}){
+  if(!Array.isArray(charge.compartilhadoAcertos)){const legacy=partnerSettlementCash(charge,client);return legacy?[legacy]:[]}
+  return individualSettlements(charge).filter(r=>!r.voidedAt&&r.id&&r.data&&r.contaId&&r.valor>0&&['aPagar','aReceber'].includes(r.tipo)).map(r=>({
+    id:'partner-settlement:'+charge.id+':'+r.id,sourceType:'partner-settlement',sourceId:String(charge.id),sourcePaymentId:String(r.id),data:r.data,competencia:r.data.slice(0,7),tipo:r.tipo==='aReceber'?'entrada':'saida',descricao:r.tipo==='aReceber'?'Repasse recebido de parceiro':'Repasse pago ao parceiro',categoriaId:'',contaId:String(r.contaId),valor:money(r.valor),clienteId:String(charge.clienteId||''),parceiroId:String(r.parceiroId),partnerSettlement:true,realizado:true
+  }))
+}
 export function missingPartnerSettlements(office = {}) {
   const clients = new Map((office.clients || []).map(client => [String(client.id), client]))
   return (office.finance || []).filter(charge => {
-    if (!received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return false
+    if (Array.isArray(charge.compartilhadoAcertos) || !received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return false
     const client = clients.get(String(charge.clienteId)) || {}
     const expected = expectedPartnerSettlement(charge, client)
     return expected && expected.valor > 0 && !partnerSettlementCash(charge, client)

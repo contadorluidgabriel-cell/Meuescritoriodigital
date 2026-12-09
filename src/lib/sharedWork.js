@@ -1,3 +1,4 @@
+import { chargePayments } from './financePro.js'
 const moneyNumber = value => Math.max(0, Number(value) || 0)
 const unique = values => [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))]
 
@@ -168,23 +169,31 @@ export function sharedChargeError(charge = {}, client = {}) {
   return ''
 }
 
-export function settlementEntries(charge = {}, client = {}) {
-  if (!charge.compartilhado && client.perfilAtendimento !== 'Compartilhado') return []
-  if (!/recebido/i.test(String(charge.status || ''))) return []
-  const normalized = normalizeSharedCharge(charge, client)
-  if (normalized.compartilhadoAcertoStatus === SETTLEMENT_DONE) return []
-  const split = sharedSplit(normalized)
-  const receiver = normalized.compartilhadoRecebedor
-  if (receiver === RECEIVER_EACH) return []
-  if (receiver === RECEIVER_OFFICE) {
-    return split.shares
-      .filter(item => item.valor > 0)
-      .map(item => ({ parceiroId: item.parceiroId, tipo: 'aPagar', valor: item.valor, chargeId: normalized.id }))
-  }
-  if (receiver.startsWith('partner:') && split.mine > 0) {
-    return [{ parceiroId: receiver.slice(8), tipo: 'aReceber', valor: split.mine, chargeId: normalized.id }]
-  }
+const cent=value=>Math.round(Math.max(0,Number(value)||0)*100)
+export const individualSettlements=charge=>Array.isArray(charge?.compartilhadoAcertos)?charge.compartilhadoAcertos:[]
+export const hasIndividualSettlements=charge=>individualSettlements(charge).some(row=>!row.voidedAt)
+export const hasPostedSettlement=charge=>Boolean(charge?.compartilhadoAcertoPagamento)||hasIndividualSettlements(charge)
+export function settlementEntitlements(charge={},client={},through=''){
+  if(!charge.compartilhado&&!(charge.origem==='recorrente'&&client.perfilAtendimento==='Compartilhado'))return []
+  const n=normalizeSharedCharge(charge,client),split=sharedSplit(n)
+  const total=cent(split.total)
+  if(!total||cent(split.mine)+split.shares.reduce((s,r)=>s+cent(r.valor),0)!==total||n.compartilhadoRecebedor===RECEIVER_EACH)return []
+  // Repasses use cash actually collected, not discounts or future promised payments.
+  // Cap at contracted principal; interest/surcharges do not inflate the agreed split.
+  const payments=chargePayments(charge).filter(p=>!through||(p.data&&/^\d{4}-\d{2}-\d{2}$/.test(p.data)&&p.data<=through))
+  const cash=Math.min(total,payments.reduce((s,p)=>s+cent(p.valorRecebido),0))
+  let cumulative=cent(split.mine),prior=Math.round(cash*cumulative/total)
+  const mine=prior
+  const portions=split.shares.map(s=>{cumulative+=cent(s.valor);const next=Math.round(cash*cumulative/total);const v=next-prior;prior=next;return {parceiroId:s.parceiroId,valor:v/100}})
+  if(n.compartilhadoRecebedor===RECEIVER_OFFICE)return portions.filter(s=>s.valor>0).map(s=>({...s,tipo:'aPagar',chargeId:String(charge.id)}))
+  if(n.compartilhadoRecebedor.startsWith('partner:')&&mine>0)return [{parceiroId:n.compartilhadoRecebedor.slice(8),tipo:'aReceber',valor:mine/100,chargeId:String(charge.id)}]
   return []
+}
+export function settlementEntries(charge={},client={},through=''){
+  if(!Array.isArray(charge.compartilhadoAcertos)&&(charge.compartilhadoAcertoStatus===SETTLEMENT_DONE||charge.compartilhadoAcertoPagamento))return []
+  const entries=settlementEntitlements(charge,client,through)
+  const rows=individualSettlements(charge).filter(r=>!r.voidedAt)
+  return entries.map(e=>({...e,valor:Math.max(0,cent(e.valor)-rows.filter(r=>String(r.parceiroId)===String(e.parceiroId)&&r.tipo===e.tipo).reduce((s,r)=>s+cent(r.valor),0))/100})).filter(e=>e.valor>0)
 }
 
 export function partnerBalance(finance = [], clients = [], partnerId = '') {

@@ -1,3 +1,4 @@
+import { applyPartnerDeskGuards } from './scripts/patch-partner-desk-guards.mjs'
 import { applyFinanceRoutineFixV1411 } from './scripts/patch-finance-routine-fix-v1411.mjs'
 import { applyFinanceCustomizationV141 } from './scripts/patch-finance-customization-v141.mjs'
 import { defineConfig } from 'vite'
@@ -147,6 +148,7 @@ applyExpeditionV131(root)
 applyExpeditionV1312(root)
 applyFinanceCustomizationV141(root)
 applyFinanceRoutineFixV1411(root)
+applyPartnerDeskGuards(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

@@ -10,8 +10,8 @@ export function applyPartnerForecastPatch(root) {
   const path = `${root}src/lib/financeComplete.js`
   let source = readFileSync(path, 'utf8')
   source = replaceRequired(source,
-    "import { officeCustomerCash, partnerAllocation, partnerSettlementCash } from './partnerAccounting.js'",
-    "import { officeCustomerCash, partnerAllocation, partnerSettlementCash, projectedPartnerAmounts } from './partnerAccounting.js'",
+    "import { officeCustomerCash, partnerAllocation, partnerSettlementCash, partnerSettlementCashRows } from './partnerAccounting.js'",
+    "import { officeCustomerCash, partnerAllocation, partnerSettlementCash, partnerSettlementCashRows, projectedPartnerAmounts } from './partnerAccounting.js'",
     'forecast allocation import', path)
   source = replaceRequired(source,
     "export function forecastCash(office = {}, { day = '', days = 30 } = {}) {\n  const end = endDateFromDays(day, days)\n  const current = accountBalances(office, day).reduce((sum, account) => sum + Number(account.saldoAtual || 0), 0)\n  let incoming = 0, outgoing = 0",

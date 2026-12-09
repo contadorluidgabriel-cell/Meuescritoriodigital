@@ -11,7 +11,7 @@ export function applyPartnerAccountingPatch(root) {
   let ledger = readFileSync(ledgerPath, 'utf8')
   ledger = replaceRequired(ledger,
     "import { addMonths, buildInstallmentCharges, chargePayments, paymentSummary } from './financePro.js'",
-    "import { addMonths, buildInstallmentCharges, chargePayments, paymentSummary } from './financePro.js'\nimport { officeCustomerCash, partnerAllocation, partnerSettlementCash } from './partnerAccounting.js'",
+    "import { addMonths, buildInstallmentCharges, chargePayments, paymentSummary } from './financePro.js'\nimport { officeCustomerCash, partnerAllocation, partnerSettlementCash, partnerSettlementCashRows } from './partnerAccounting.js'",
     'partner accounting import', ledgerPath)
   ledger = replaceRequired(ledger,
     "export function cashMovements(office = {}) {\n  const rows = []\n  ;(office.finance || []).forEach(charge => {\n    if (normalize(charge.status) === 'cancelado') return",
@@ -27,7 +27,7 @@ export function applyPartnerAccountingPatch(root) {
     'correct office customer cash value', ledgerPath)
   ledger = replaceRequired(ledger,
     "  ;(office.financePayables || []).forEach(payable => {\n    if (normalize(payable.status) === 'cancelado') return",
-    "  ;(office.finance || []).forEach(charge => {\n    const settlement = partnerSettlementCash(charge, clientsById.get(String(charge.clienteId)) || {})\n    if (settlement) rows.push(settlement)\n  })\n  ;(office.financePayables || []).forEach(payable => {\n    if (normalize(payable.status) === 'cancelado') return",
+    "  ;(office.finance || []).forEach(charge => {\n    rows.push(...partnerSettlementCashRows(charge, clientsById.get(String(charge.clienteId)) || {}))\n  })\n  ;(office.financePayables || []).forEach(payable => {\n    if (normalize(payable.status) === 'cancelado') return",
     'registered partner settlements enter the cash ledger', ledgerPath)
   ledger = replaceRequired(ledger,
     "export function managerialDre(office = {}, competence = '') {\n  const categories = new Map((office.financeCategories || DEFAULT_FINANCE_CATEGORIES).map(item => [String(item.id), item]))",

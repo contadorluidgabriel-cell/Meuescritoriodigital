@@ -86,6 +86,7 @@ export function addPaymentToCharge(charge = {}, payment = {}, makeId = () => `pa
 }
 
 export function removePaymentFromCharge(charge = {}, paymentId = '', day = '') {
+  if(charge.compartilhadoAcertoPagamento||(charge.compartilhadoAcertos||[]).some(r=>!r.voidedAt))throw Error('Corrija o acerto registrado antes de estornar a baixa do cliente.')
   const payments = (charge.pagamentos || []).filter(item => String(item.id) !== String(paymentId))
   const next = { ...charge, pagamentos: payments, status: payments.length ? charge.status : 'Pendente', recebidoEm: '' }
   const summary = paymentSummary(next)

@@ -1,5 +1,5 @@
 import { addMonths, chargePayments, effectiveChargeStatus, paymentSummary } from './financePro.js'
-import { SETTLEMENT_PENDING } from './sharedWork.js'
+import { SETTLEMENT_PENDING, hasPostedSettlement } from './sharedWork.js'
 
 const money = value => Math.round(Math.max(0, Number(value) || 0) * 100) / 100
 const cents = value => Math.round(money(value) * 100)
@@ -64,6 +64,7 @@ export function editChargeRecord(charge = {}, values = {}, day = '') {
     competencia: charge.competencia || '',
   }
   const changedValue = Math.abs(nextValue - before.valor) > 0.009
+  if(changedValue&&hasPostedSettlement(charge))throw Error('Corrija o acerto registrado antes de alterar o valor da cobrança.')
   let next = materializeLegacyPayment(charge)
   next = {
     ...next,
