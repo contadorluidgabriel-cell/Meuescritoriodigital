@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { today } from '../lib/storage.js'
 import { annualPlanning } from '../lib/financePlanning.js'
 import { planningBuckets } from '../lib/financePlanningCustom.js'
-import { FlexiblePolicy, FlexibleBuckets, PlanningExtras } from './FinancePlanningCustom.jsx'
+import { FlexiblePolicy, FlexibleBuckets, PlanningSimulation } from './FinancePlanningCustom.jsx'
 import '../finance-planning.css'
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const months=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']
@@ -42,6 +42,6 @@ export default function FinancePlanning({office,update}){
     <details className="fp-details"><summary>Composição da previsão ({selected.details.length} registros)</summary><div className="fp-table-scroll"><table className="fp-detail"><thead><tr><th>Descrição</th><th>Origem</th><th>Valor</th></tr></thead><tbody>{selected.details.map((r,i)=><tr key={i}><td>{r.label}</td><td>{r.source}</td><td>{money(r.value)}</td></tr>)}</tbody></table></div></details></section>
     <FlexibleBuckets office={office} selected={selected} day={day} action={action}/>
     <FlexiblePolicy office={office} month={selected.month} action={action}/>
-    <PlanningExtras office={office} selected={selected} day={day} action={action}/>
+    <PlanningSimulation office={office} selected={selected} day={day}/>
   </div>
 }
