@@ -87,3 +87,17 @@ export function drawExpeditionStory(canvas,model) {
   label(ctx,'Contabilidade em movimento.',80,1675,30,muted,500)
   return canvas
 }
+
+/** Synchronous local download preserves the click gesture, including on mobile. */
+export function downloadExpeditionStory(doc,phase,day,ritual) {
+  const model=buildStoryModel(phase,day,ritual)
+  const canvas=doc.createElement('canvas')
+  drawExpeditionStory(canvas,model)
+  const url=canvas.toDataURL('image/jpeg',0.94)
+  if(!url.startsWith('data:image/jpeg;base64,'))throw Error('JPEG indisponível')
+  const link=doc.createElement('a')
+  link.href=url
+  link.download='MED-'+(model.phase==='closing'?'encerramento':'abertura')+'-'+model.day+'.jpg'
+  doc.body.appendChild(link)
+  try{link.click()}finally{link.remove()}
+}
