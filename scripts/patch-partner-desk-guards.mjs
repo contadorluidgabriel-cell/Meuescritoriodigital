@@ -11,7 +11,7 @@ export function applyPartnerDeskGuards(root){
   })
   // Old division editor remains for configuration and legacy reconciliation, but must not post a second settlement for the new ledger.
   edit(root,'src/components/SharedFinanceEditor.jsx',s=>{
-    s=replace(s,"    const normalized = normalizeSharedCharge(draft, client)","    if (Array.isArray(charge?.compartilhadoAcertos)) { setError('Use Financeiro → Parceiros para corrigir acertos individuais.'); return }\n    const normalized = normalizeSharedCharge(draft, client)")
+    s=replace(s,"    const normalized = normalizeSharedCharge(draft, client)","    if ((charge?.compartilhadoAcertos || []).some(r=>!r.voidedAt)) { setError('Use Financeiro → Parceiros para corrigir acertos individuais.'); return }\n    if (receiver !== 'CadaUm' && draft.compartilhadoAcertoStatus === SETTLEMENT_DONE && (charge?.compartilhadoAcertoStatus !== SETTLEMENT_DONE || Array.isArray(charge?.compartilhadoAcertos))) { setError('Registre novos acertos em Financeiro → Parceiros.'); return }\n    const normalized = normalizeSharedCharge(draft, client)")
     return s
   })
 }

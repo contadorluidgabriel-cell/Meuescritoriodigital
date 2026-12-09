@@ -1,4 +1,4 @@
-import { paymentSummary, chargePayments } from './financePro.js'
+import { chargePayments } from './financePro.js'
 const moneyNumber = value => Math.max(0, Number(value) || 0)
 const unique = values => [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))]
 
@@ -180,7 +180,7 @@ export function settlementEntitlements(charge={},client={},through=''){
   if(!total||cent(split.mine)+split.shares.reduce((s,r)=>s+cent(r.valor),0)!==total||n.compartilhadoRecebedor===RECEIVER_EACH)return []
   // Repasses use cash actually collected, not discounts or future promised payments.
   // Cap at contracted principal; interest/surcharges do not inflate the agreed split.
-  const payments=chargePayments(charge).filter(p=>p.data&&(!through||p.data<=through))
+  const payments=chargePayments(charge).filter(p=>!through||(p.data&&/^\d{4}-\d{2}-\d{2}$/.test(p.data)&&p.data<=through))
   const cash=Math.min(total,payments.reduce((s,p)=>s+cent(p.valorRecebido),0))
   let cumulative=cent(split.mine),prior=Math.round(cash*cumulative/total)
   const mine=prior

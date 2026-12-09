@@ -5,7 +5,7 @@ const cent=n=>Math.round(Math.max(0,Number(n)||0)*100)
 const validDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&!isNaN(new Date(d+'T12:00:00').getTime())&&new Date(d+'T12:00:00').getDate()===Number(d.slice(-2))
 const label=c=>c?.razao||c?.nome||'Cliente não identificado'
 const byId=(rows,id)=>rows.find(r=>String(r.id)===String(id))
-export function partnerDesk(office={},partnerId=''){
+export function partnerDesk(office={},partnerId='',day=''){
   const clients=new Map((office.clients||[]).map(c=>[String(c.id),c]))
   const pending=[],waiting=[],history=[],review=[]
   for(const charge of office.finance||[]){
@@ -18,11 +18,13 @@ export function partnerDesk(office={},partnerId=''){
       const key=base.chargeId+':'+p.parceiroId+':'+p.tipo
       const row={...base,...p,key}
       const entry=settlementEntries(charge,client).find(e=>e.parceiroId===p.parceiroId&&e.tipo===p.tipo)
-      if(entry)pending.push({...row,valor:entry.valor,partial:summary.balance>0.009})
+      const available=settlementEntries(charge,client,day||'9999-12-31').find(e=>e.parceiroId===p.parceiroId&&e.tipo===p.tipo)
+      if(entry&&available)pending.push({...row,valor:available.valor,partial:summary.balance>0.009})
+      if(entry&&cent(entry.valor)>cent(available?.valor))review.push({...row,valor:(cent(entry.valor)-cent(available?.valor))/100,reason:'Baixa sem data válida ou com data futura; confira o recebimento'})
       if(String(charge.status).toLowerCase()!=='cancelado'&&summary.balance>0.009)waiting.push({...row,valor:cent(p.contract*summary.balance/(a.total||1))/100})
       if(!Array.isArray(charge.compartilhadoAcertos)&&charge.compartilhadoAcertoStatus===SETTLEMENT_DONE){
         const bank=partnerSettlementCash(charge,client)
-        if(bank)history.push({...row,id:'legacy:'+key,legacy:true,data:bank.data,contaId:bank.contaId,valor:p.contract})
+        if(bank)history.push({...row,id:'legacy:'+key,legacy:true,joint:a.receiver==='Escritorio'&&parties.length>1,data:bank.data,contaId:bank.contaId,valor:p.contract})
         else review.push({...row,valor:p.contract,reason:'Acerto antigo sem confirmação de caixa'})
       }
       if(sharedChargeError(n,client)&&summary.receivedCash>0&&!hasPostedSettlement(charge))review.push({...row,valor:p.contract,reason:'Divisão precisa ser conferida'})
