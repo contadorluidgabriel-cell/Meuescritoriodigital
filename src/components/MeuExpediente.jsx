@@ -5,6 +5,7 @@ import { buildWorkHorizon } from '../lib/workHorizons.js'
 import { linkProductivity } from '../lib/obligationProductivity.js'
 import './expedition-v13.css'
 import { OpeningRitual, ClosingRitual } from './ExpeditionRitual.jsx'
+import ExpeditionStoryExport from './ExpeditionStoryExport.jsx'
 
 const metrics=[['task','Tarefas concluídas'],['subtask','Subtarefas realizadas'],['process','Processos concluídos'],['step','Etapas de processos'],['obligation','Entregas de obrigações'],['manual','Registros manuais']]
 const kinds=Object.fromEntries(metrics)
@@ -159,7 +160,7 @@ export function ExpedienteHistory({office,access}) {
   if(!owner)return null
   const week=expeditionWeek(office,owner,day)
   return <section className="med-exp-panel med-exp-history" aria-label="Histórico de expedientes"><header><div><span className="med-exp-eyebrow">PRODUTIVIDADE</span><h2>Histórico de expedientes</h2><p>Produção por ciclo, dia e semana, sem controle de horas.</p></div></header>
-    <div className="med-exp-week"><b>Consolidado desta semana</b><p>{dateLabel(week.start)} a {dateLabel(week.end)} · {week.cycles} ciclos registrados</p><CompactSummary office={office} record={week} emptyMessage="Nenhuma produção registrada nesta semana"/><details className="med-exp-details"><summary>Detalhes da produção semanal</summary><Production record={week}/></details></div>
+    <div className="med-exp-week"><div className="med-exp-week-mast"><b>Consolidado desta semana</b><ExpeditionStoryExport phase="weekly" day={week.end} ritual={{start:week.start,items:compactProduction(office,week)}}/></div><p>{dateLabel(week.start)} a {dateLabel(week.end)} · {week.cycles} ciclos registrados</p><CompactSummary office={office} record={week} emptyMessage="Nenhuma produção registrada nesta semana"/><details className="med-exp-details"><summary>Detalhes da produção semanal</summary><Production record={week}/></details></div>
     <details className="med-exp-details med-exp-history-days"><summary>Consultar histórico diário ({records.length})</summary>
       {!records.length?<p>Nenhum expediente registrado.</p>:records.slice(0,limit).map(record=><details key={record.day} className="med-exp-details"><summary>{dateLabel(record.day)} · {statusLabel(record.status==='open'&&record.day<day?'unclosed':record.status)}</summary><Production record={record}/><Cycles record={record} office={office} day={day}/></details>)}
       {records.length>limit?<button type="button" className="med-exp-secondary" onClick={()=>setLimit(n=>n+10)}>Ver mais expedientes</button>:null}

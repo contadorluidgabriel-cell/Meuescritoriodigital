@@ -9,8 +9,11 @@ const labels={
 const openingLabels={task:['Tarefa','Tarefas'],process:['Processo','Processos'],obligation:['Obrigação','Obrigações']}
 const units={'pessoas':'Pessoas processadas','pessoa':'Pessoas processadas','declarações':'Declarações realizadas','declaração':'Declarações realizadas','documentos':'Documentos processados','documento':'Documentos processados','lançamentos':'Lançamentos realizados','lançamento':'Lançamentos realizados','unidades':'Unidades processadas','unidade':'Unidades processadas'}
 export function buildStoryModel(phase,day,ritual,showCounts=true) {
-  const closing=phase==='closing'
+  const weekly=phase==='weekly', closing=phase==='closing'||weekly
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||Number.isNaN(new Date(day+'T12:00:00').getTime()))throw Error('Data inválida')
+  const start=weekly?ritual?.start:null
+  if(weekly&&(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||Number.isNaN(new Date(start+'T12:00:00').getTime())||start>day))throw Error('Período inválido')
+  const reopening=!closing&&Number(ritual?.number)>1
   const byKey=new Map()
   if(showCounts) for(const item of ritual?.items||[]) {
     const value=Number(item.value)
@@ -25,7 +28,10 @@ export function buildStoryModel(phase,day,ritual,showCounts=true) {
     byKey.set(key,{label,value:previous?previous.value+value:value})
   }
   const all=[...byKey.values()]
-  return {phase:closing?'closing':'opening',day,title:closing?'Mais um dia de progresso.':'Um novo dia. Um passo de cada vez.',subtitle:closing?'O trabalho de hoje também faz parte do caminho.':'Organização, clareza e foco no essencial.',section:closing?'RESULTADOS DO DIA':'PLANEJAMENTO DO DIA',items:all.slice(0,8),extra:Math.max(0,all.length-8),showCounts:Boolean(showCounts)}
+  return {phase:weekly?'weekly':closing?'closing':'opening',day,start,reopening,
+    title:weekly?'O trabalho da semana ganha forma.':closing?'Reconheça o que realizou até aqui.':reopening?'Vamos dar continuidade.':'Um novo dia. Um passo de cada vez.',
+    subtitle:weekly?'Cada etapa contribui para o resultado.':closing?'O progresso deste expediente ficou registrado.':reopening?'O que já foi realizado permanece registrado.':'Organização, clareza e foco no essencial.',
+    section:weekly?'RESULTADOS DA SEMANA ATÉ HOJE':closing?'RESULTADOS DO DIA ATÉ AQUI':'PLANEJAMENTO DO DIA',items:all.slice(0,8),extra:Math.max(0,all.length-8),showCounts:Boolean(showCounts)}
 }
 const font=(ctx,size,weight=400)=>{ctx.font=weight+' '+size+'px Arial, sans-serif'}
 function lines(ctx,text,width) {
@@ -53,15 +59,16 @@ export function drawExpeditionStory(canvas,model) {
   canvas.width=STORY_WIDTH;canvas.height=STORY_HEIGHT
   const ctx=canvas.getContext('2d')
   if(!ctx)throw Error('Canvas indisponível')
-  const closing=model.phase==='closing',bg=closing?'#14244D':'#F6F8FC',ink=closing?'#FFFFFF':'#101827',muted=closing?'#DCE8FF':'#52617A',accent=closing?'#B9D0FF':'#2456E8'
+  const weekly=model.phase==='weekly',closing=model.phase==='closing'||weekly,bg=closing?'#14244D':'#F6F8FC',ink=closing?'#FFFFFF':'#101827',muted=closing?'#DCE8FF':'#52617A',accent=closing?'#B9D0FF':'#2456E8'
   ctx.fillStyle=bg;ctx.fillRect(0,0,1080,1920)
   ctx.save();ctx.globalAlpha=closing?.18:.08;ctx.strokeStyle=accent;ctx.lineWidth=2
   for(const radius of [160,235,310]){ctx.beginPath();ctx.arc(1020,235,radius,0,Math.PI*2);ctx.stroke()}ctx.restore()
   ctx.fillStyle='#2456E8';ctx.fillRect(80,250,6,72)
-  label(ctx,'MED.',105,250,50,ink,800)
-  ctx.textAlign='right';label(ctx,new Date(model.day+'T12:00:00').toLocaleDateString('pt-BR'),1000,262,28,muted,500);ctx.textAlign='left'
   ctx.textBaseline='top'
-  label(ctx,closing?'EXPEDIENTE ENCERRADO':'ABERTURA DO EXPEDIENTE',80,386,26,accent,700)
+  label(ctx,'Meu Escritório Digital',105,250,39,ink,800)
+  const formatDate=value=>new Date(value+'T12:00:00').toLocaleDateString('pt-BR')
+  label(ctx,weekly?formatDate(model.start)+' a '+formatDate(model.day):formatDate(model.day),105,302,27,muted,500)
+  label(ctx,weekly?'RETROSPECTIVA SEMANAL':closing?'EXPEDIENTE ENCERRADO':model.reopening?'REABERTURA DO EXPEDIENTE':'ABERTURA DO EXPEDIENTE',80,386,26,accent,700)
   const titleEnd=block(ctx,model.title,80,448,920,82,92,800,ink,3)
   const subtitleEnd=block(ctx,model.subtitle,80,titleEnd+22,920,37,48,400,muted,2)
   let y=Math.max(815,subtitleEnd+44)
@@ -78,12 +85,12 @@ export function drawExpeditionStory(canvas,model) {
       block(ctx,item.label,x+22,cy+76,colW-44,26,29,500,muted,2)
     }
     y+=Math.ceil(model.items.length/2)*(cardH+18)
-    if(model.extra)label(ctx,'Outros resultados no MED.',80,y+4,24,muted,400)
+    if(model.extra)label(ctx,'Outros resultados no sistema.',80,y+4,24,muted,400)
   }else{
     block(ctx,model.showCounts?'Cada etapa importa, mesmo quando não aparece nos números.':'Uma rotina organizada faz diferença.',80,y,920,36,45,500,muted,3)
   }
   ctx.fillStyle=closing?'#5971A9':'#D6E0F2';ctx.fillRect(80,1600,920,2)
-  label(ctx,'MEU ESCRITÓRIO DIGITAL',80,1632,25,accent,700)
+  label(ctx,weekly?'RETROSPECTIVA SEMANAL':'MEU EXPEDIENTE',80,1632,25,accent,700)
   label(ctx,'Contabilidade em movimento.',80,1675,30,muted,500)
   return canvas
 }
@@ -97,7 +104,7 @@ export function downloadExpeditionStory(doc,phase,day,ritual) {
   if(!url.startsWith('data:image/jpeg;base64,'))throw Error('JPEG indisponível')
   const link=doc.createElement('a')
   link.href=url
-  link.download='MED-'+(model.phase==='closing'?'encerramento':'abertura')+'-'+model.day+'.jpg'
+  link.download='Meu-Escritorio-Digital-'+(model.phase==='weekly'?'semana-'+model.start:model.phase==='closing'?'encerramento':model.reopening?'reabertura':'abertura')+'-'+model.day+'.jpg'
   doc.body.appendChild(link)
   try{link.click()}finally{link.remove()}
 }
