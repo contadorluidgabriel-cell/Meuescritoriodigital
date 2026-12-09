@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { panelScope, readPanelPreference, savePanelPreference, panelExpanded, compactProduction } from '../lib/expeditionPanel.js'
 import { expeditionOwner, expeditionDay, expeditionForDay, expeditionRecords, expeditionSummary, startExpedition, closeExpedition, addExpeditionManual, removeExpeditionManual, activeExpeditionCycle, setExpeditionPriorities, priorityResult, priorityRecord, expeditionComparison, expeditionWeek, expeditionMessage } from '../lib/expedition.js'
 import { buildWorkHorizon } from '../lib/workHorizons.js'
 import { linkProductivity } from '../lib/obligationProductivity.js'
@@ -88,28 +89,65 @@ function Cycles({record,office,day}) {
 function ManualForm({manual,setManual,onSubmit}) {
   return <form className="med-exp-manual" onSubmit={onSubmit}><input aria-label="Atividade realizada fora do MED" placeholder="Registrar atendimento, pesquisa ou outra atividade (opcional)" maxLength={240} value={manual} onChange={e=>setManual(e.target.value)}/><button type="submit" className="med-exp-secondary" disabled={!manual.trim()}>Registrar</button></form>
 }
+function browserStorage() {
+  try {return typeof window==='undefined'?null:window.localStorage}catch{return null}
+}
+function usePanelPreference(context) {
+  const identity=context.key+':'+context.scope
+  const [choice,setChoice]=useState(()=>({identity,expanded:readPanelPreference(browserStorage(),context)}))
+  // Re-read on owner/day/cycle changes; no preference from a previous cycle leaks.
+  const expanded=choice.identity===identity?choice.expanded:readPanelPreference(browserStorage(),context)
+  const change=value=>{
+    setChoice({identity,expanded:Boolean(value)})
+    savePanelPreference(browserStorage(),context,value)
+  }
+  return [expanded,change]
+}
+function CompactSummary({office,record}) {
+  if(!record)return <span className="med-exp-mini-empty">Produção registrada automaticamente</span>
+  return <div className="med-exp-mini" aria-label="Resumo da produção">{compactProduction(office,record).map(item=><span key={item.key}><strong>{item.value}</strong> {item.label}</span>)}</div>
+}
 export default function MeuExpediente({office,update,owner,day=expeditionDay()}) {
   const [opening,setOpening]=useState(false),[closing,setClosing]=useState(false),[selected,setSelected]=useState([]),[manual,setManual]=useState('')
-  useEffect(()=>{setOpening(false);setClosing(false);setSelected([]);setManual('')},[owner,day])
-  if(!owner)return null
+  const detailsId=useId()
   const record=expeditionForDay(office,owner,day)
   const cycle=activeExpeditionCycle(record)
   const isOpen=Boolean(cycle),isClosed=record?.status==='closed'
+  const context=panelScope(owner,day,record)
+  const [preferred,setPreferred]=usePanelPreference(context)
+  const expanded=panelExpanded(preferred,opening,closing)
+  useEffect(()=>{setOpening(false);setClosing(false);setSelected([]);setManual('')},[owner,day])
+  if(!owner)return null
   const message=expeditionMessage(record||{day},isOpen?'active':isClosed&&!opening?'closed':'opening')
   const begin=()=>{setSelected([]);setOpening(true);setClosing(false)}
+  const cancelOpening=()=>{setOpening(false);setSelected([])}
   const open=()=>{const stamp=new Date().toISOString(),actual=expeditionDay(stamp);if(actual!==day)return;const priorities=selected;update(draft=>{startExpedition(draft,owner,actual,stamp,snapshot(draft,actual),goalsAtOpen(draft,actual),priorities)});setOpening(false)}
   const close=()=>{const stamp=new Date().toISOString();if(expeditionDay(stamp)!==day)return;update(draft=>{closeExpedition(draft,owner,day,stamp,snapshot(draft,day))});setClosing(false)}
   const add=event=>{event.preventDefault();const label=manual.trim(),stamp=new Date().toISOString();if(!label||expeditionDay(stamp)!==day)return;update(draft=>{addExpeditionManual(draft,owner,day,label,stamp)});setManual('')}
   const remove=i=>update(draft=>{removeExpeditionManual(draft,owner,day,i)})
   const updatePriorities=values=>update(draft=>{setExpeditionPriorities(draft,owner,day,values)})
-  return <section className={'med-exp-panel'+(isClosed&&!opening?' med-exp-closed':'')} aria-label="Meu Expediente">
-    {isClosed&&!opening?<div className="med-exp-recognition"><div className="med-exp-check" aria-hidden="true">✓</div><span className="med-exp-eyebrow">EXPEDIENTE ENCERRADO · {dateLabel(day)}</span><h2>{message.title}</h2><p>{message.body}</p></div>:<header><div><span className="med-exp-eyebrow">MEU EXPEDIENTE · {dateLabel(day)}{isOpen?' · '+cycle.number+'º ciclo':''}</span><h2>{isOpen?'Expediente em andamento':opening?(isClosed?'Reabrir expediente':'Iniciar expediente'):'Organize seu expediente'}</h2><p><b>{message.title}</b> {message.body}</p></div>{!opening?(isOpen?<button type="button" className="med-exp-secondary" onClick={()=>setClosing(v=>!v)}>Encerrar expediente</button>:<button type="button" className="med-exp-primary" onClick={begin}>Iniciar expediente</button>):null}</header>}
-    {opening?<><PriorityPicker priorities={selected} office={office} day={day} onChange={setSelected}/><div className="med-exp-actions"><button type="button" className="med-exp-secondary" onClick={()=>setOpening(false)}>Voltar</button><button type="button" className="med-exp-primary" onClick={open}>{isClosed?'Confirmar reabertura':'Confirmar abertura'}</button></div></>:null}
-    {!opening&&isOpen?<><PriorityPicker priorities={cycle.priorities} office={office} day={day} onChange={updatePriorities}/><b className="med-exp-section-label">Realizado neste ciclo</b><Production record={cycle} removeManual={remove} showGoals/><details className="med-exp-details"><summary>Consolidado do dia</summary><Production record={record}/></details><ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
-    {!opening&&!isOpen&&isClosed?<><b className="med-exp-section-label">O que você realizou hoje</b><Production record={record}/><p className="med-exp-rest">Seu trabalho está registrado. As atividades pendentes continuam disponíveis para outro expediente.</p><button type="button" className="med-exp-secondary med-exp-reopen" onClick={begin}>Reabrir expediente</button></>:null}
-    {!opening&&!isOpen&&!isClosed?<><div className="med-exp-available"><strong>{operationalItems(office,day).length}</strong> registros operacionais disponíveis.</div>{record?<Production record={record} removeManual={remove}/>:<p>As atividades também serão contabilizadas se você esquecer de abrir o expediente.</p>}<ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
-    {isOpen&&closing?<div className="med-exp-close"><div><strong>Confirmar fechamento?</strong><p>Você pode encerrar mesmo com prioridades pendentes. Seus prazos não serão alterados.</p></div><button type="button" className="med-exp-secondary" onClick={()=>setClosing(false)}>Voltar</button><button type="button" className="med-exp-primary" onClick={close}>Confirmar fechamento</button></div>:null}
-    {!opening&&record?<Cycles record={record} office={office} day={day}/>:null}
+  const status=opening?(isClosed?'Preparando reabertura':'Preparando abertura'):isOpen?'Em andamento · '+cycle.number+'º ciclo':isClosed?'Encerrado · '+record.cycles.length+'º ciclo':'Não iniciado'
+  return <section className={'med-exp-panel med-exp-disclosure'+(isClosed&&!opening?' med-exp-closed':'')+(expanded?' is-expanded':' is-compact')} aria-label="Meu Expediente">
+    <header className="med-exp-compact-header">
+      <button type="button" className="med-exp-toggle" aria-expanded={expanded} aria-controls={detailsId} disabled={opening||closing} onClick={()=>setPreferred(!expanded)} title={expanded?'Recolher detalhes':'Expandir detalhes'}>
+        <span className="med-exp-toggle-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M10 13v2h4v-2"/></svg></span>
+        <span className="med-exp-toggle-text"><strong>Meu Expediente</strong><span>{status}</span></span>
+        <span className="med-exp-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </button>
+      {!expanded?<CompactSummary office={office} record={record}/>:null}
+      <div className="med-exp-header-actions">
+        {opening?<button type="button" className="med-exp-secondary" onClick={cancelOpening}>Cancelar abertura</button>:isOpen?<button type="button" className="med-exp-secondary" onClick={()=>setClosing(v=>!v)}>{closing?'Cancelar fechamento':'Encerrar expediente'}</button>:<button type="button" className={isClosed?'med-exp-secondary':'med-exp-primary'} onClick={begin}>{isClosed?'Reabrir expediente':'Iniciar expediente'}</button>}
+      </div>
+    </header>
+    <div id={detailsId} className="med-exp-expanded-content" hidden={!expanded}>
+      {expanded?<>{isClosed&&!opening?<div className="med-exp-recognition"><div className="med-exp-check" aria-hidden="true">✓</div><span className="med-exp-eyebrow">EXPEDIENTE ENCERRADO · {dateLabel(day)}</span><h2>{message.title}</h2><p>{message.body}</p></div>:<div className="med-exp-detail-intro"><span className="med-exp-eyebrow">{dateLabel(day)}</span><p><b>{message.title}</b> {message.body}</p></div>}
+      {opening?<><PriorityPicker priorities={selected} office={office} day={day} onChange={setSelected}/><div className="med-exp-actions"><button type="button" className="med-exp-secondary" onClick={cancelOpening}>Voltar</button><button type="button" className="med-exp-primary" onClick={open}>{isClosed?'Confirmar reabertura':'Confirmar abertura'}</button></div></>:null}
+      {!opening&&isOpen?<><PriorityPicker priorities={cycle.priorities} office={office} day={day} onChange={updatePriorities}/><b className="med-exp-section-label">Realizado neste ciclo</b><Production record={cycle} removeManual={remove} showGoals/><details className="med-exp-details"><summary>Consolidado do dia</summary><Production record={record}/></details><ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
+      {!opening&&!isOpen&&isClosed?<><b className="med-exp-section-label">O que você realizou hoje</b><Production record={record}/><p className="med-exp-rest">Seu trabalho está registrado. As atividades pendentes continuam disponíveis para outro expediente.</p></>:null}
+      {!opening&&!isOpen&&!isClosed?<><div className="med-exp-available"><strong>{operationalItems(office,day).length}</strong> registros operacionais disponíveis.</div>{record?<Production record={record} removeManual={remove}/>:<p>As atividades também serão contabilizadas se você esquecer de abrir o expediente.</p>}<ManualForm manual={manual} setManual={setManual} onSubmit={add}/></>:null}
+      {isOpen&&closing?<div className="med-exp-close"><div><strong>Confirmar fechamento?</strong><p>Você pode encerrar mesmo com prioridades pendentes. Seus prazos não serão alterados.</p></div><button type="button" className="med-exp-secondary" onClick={()=>setClosing(false)}>Voltar</button><button type="button" className="med-exp-primary" onClick={close}>Confirmar fechamento</button></div>:null}
+      {!opening&&record?<Cycles record={record} office={office} day={day}/>:null}</>:null}
+    </div>
   </section>
 }
 export function ExpedienteHistory({office,access}) {
