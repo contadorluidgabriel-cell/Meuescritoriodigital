@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import FinanceProReact from './FinanceProReact.jsx'
+import FinancePlanning from './FinancePlanning.jsx'
 import { today, uid } from '../lib/storage.js'
 import { buildInstallmentCharges, paymentSummary } from '../lib/financePro.js'
 import { allPartnerBalances } from '../lib/sharedWork.js'
@@ -39,6 +40,7 @@ const tabs = [
   ['movimentos', 'Movimentações'],
   ['fluxo', 'Fluxo de caixa'],
   ['parceiros', 'Parceiros'],
+  ['planejamento', 'Planejamento'],
   ['relatorios', 'Relatórios'],
   ['config', 'Configurações'],
 ]
@@ -227,7 +229,7 @@ export default function FinanceCompleteReact({ office, update, sync, initialClie
   }, [office.financeAccounts, office.financeCategories, office.financeConfig, update])
 
   useEffect(() => {
-    if (!(office.financeRecurrences || []).some(item => item.ativo !== false)) return
+    if (tab === 'planejamento' || !(office.financeRecurrences || []).some(item => item.ativo !== false)) return
     const generated = buildRecurringEntries(office, competence, prefix => uid(prefix))
     if (!generated.receivables.length && !generated.payables.length) return
     update(draft => {
@@ -235,7 +237,7 @@ export default function FinanceCompleteReact({ office, update, sync, initialClie
       draft.financePayables = [...(draft.financePayables || []), ...generated.payables]
     })
     setNotice(`${generated.receivables.length + generated.payables.length} lançamento(s) recorrente(s) gerado(s) para ${monthLabel(competence)}.`)
-  }, [competence, office, update])
+  }, [competence, office, update, tab])
 
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 3200); return () => clearTimeout(timer) }, [notice])
 
@@ -323,6 +325,7 @@ export default function FinanceCompleteReact({ office, update, sync, initialClie
 
     {tab === 'parceiros' ? <section className="fc-panel"><header><div><span>Financeiro compartilhado</span><h2>Acertos com parceiros</h2><p>Valores calculados a partir das cobranças compartilhadas já existentes.</p></div><button type="button" onClick={() => setTab('receber')}>Abrir cobranças</button></header><div className="fc-partner-grid">{partnerBalances.map(partner => <article key={partner.id}><header><div><strong>{partnerName(partner)}</strong><small>{partner.status || 'Ativo'}</small></div><span className={partner.saldo >= 0 ? 'positive' : 'negative'}>{money(Math.abs(partner.saldo))}</span></header><div><span>A pagar ao parceiro <b>{money(partner.aPagar)}</b></span><span>A receber do parceiro <b>{money(partner.aReceber)}</b></span></div><footer>{partner.saldo < 0 ? 'Escritório deve ao parceiro' : partner.saldo > 0 ? 'Parceiro deve ao escritório' : 'Sem acerto pendente'}</footer></article>)}{!partnerBalances.length ? <p className="fc-empty">Nenhum parceiro cadastrado.</p> : null}</div></section> : null}
 
+    {fullFinanceAdmin && tab === 'planejamento' ? <FinancePlanning office={office} update={update}/> : null}
     {tab === 'relatorios' ? <><section className="fc-grid-two"><section className="fc-panel"><header><div><span>DRE gerencial</span><h2>{monthLabel(competence)}</h2><p>Visão por competência. Não substitui a escrituração contábil oficial.</p></div></header><div className="fc-dre"><div className="main"><span>Receitas</span><b>{money(dre.revenue)}</b></div>{dre.revenueGroups.map(row => <div key={row.group}><span>{row.group}</span><b>{money(row.value)}</b></div>)}<div className="main expense"><span>Despesas</span><b>- {money(dre.expense)}</b></div>{dre.expenseGroups.map(row => <div key={row.group}><span>{row.group}</span><b>- {money(row.value)}</b></div>)}<div className={`result ${dre.result >= 0 ? 'positive' : 'negative'}`}><span>Resultado gerencial</span><b>{money(dre.result)}</b></div></div></section><section className="fc-panel"><header><div><span>Fechamento mensal</span><h2>Consolidar competência</h2></div></header><div className="fc-closing"><p>Salva uma fotografia gerencial do mês: saldos, recebimentos, pagamentos e DRE.</p><button type="button" className="primary" onClick={closeMonth}>Fechar {monthLabel(competence)}</button><button type="button" onClick={downloadCsv}>Exportar fluxo CSV</button></div></section></section><section className="fc-panel"><header><div><span>Histórico</span><h2>Fechamentos salvos</h2></div></header><div className="fc-closing-history">{(office.financeClosings || []).slice().sort((a, b) => String(b.competencia).localeCompare(String(a.competencia))).map(item => <article key={item.id || item.competencia}><div><strong>{monthLabel(item.competencia)}</strong><small>{item.createdAt ? new Date(item.createdAt).toLocaleString('pt-BR') : ''}</small></div><span>Receita {money(item.dre?.revenue)}</span><span>Despesa {money(item.dre?.expense)}</span><b className={(item.dre?.result || 0) >= 0 ? 'positive' : 'negative'}>{money(item.dre?.result)}</b></article>)}{!(office.financeClosings || []).length ? <p className="fc-empty">Nenhum fechamento salvo.</p> : null}</div></section></> : null}
 
     {tab === 'config' ? <div className="fc-grid-two"><section className="fc-panel"><header><div><span>Caixa</span><h2>Contas financeiras</h2></div><button type="button" onClick={() => setCreatingAccount(true)}>+ Conta</button></header><div className="fc-account-list">{balances.map(account => <article key={account.id}><div><strong>{account.nome}</strong><small>{account.tipo} · saldo inicial {money(account.saldoInicial)}</small></div><b>{money(account.saldoAtual)}</b></article>)}</div><label className="fc-setting">Conta padrão<select value={office.financeConfig?.defaultAccountId || ''} onChange={e => update(draft => { draft.financeConfig = { ...(draft.financeConfig || {}), defaultAccountId: e.target.value } })}><option value="">Nenhuma</option>{accounts.filter(item => item.ativo !== false).map(item => <option value={item.id} key={item.id}>{item.nome}</option>)}</select></label><label className="fc-setting">Horizonte da previsão<select value={Number(office.financeConfig?.forecastDays || 30)} onChange={e => update(draft => { draft.financeConfig = { ...(draft.financeConfig || {}), forecastDays: Number(e.target.value) } })}><option value="7">7 dias</option><option value="15">15 dias</option><option value="30">30 dias</option><option value="60">60 dias</option><option value="90">90 dias</option></select></label></section>
