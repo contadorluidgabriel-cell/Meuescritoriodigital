@@ -53,7 +53,7 @@ import { applyDailyProductionTargetPatch } from './scripts/patch-daily-productio
 import { applyDailyTargetVisibilityPatch } from './scripts/patch-daily-target-visibility.mjs'
 import { applyTodayExpedienteDailyTargetPatch } from './scripts/patch-today-expediente-daily-target.mjs'
 
-import { applyExpeditionV13 } from './scripts/patch-expedition-v13.mjs'
+import { applyExpeditionV13, applyExpeditionV131 } from './scripts/patch-expedition-v13.mjs'
 
 const root = fileURLToPath(new URL('./', import.meta.url))
 const payloadDir = fileURLToPath(new URL('./source-payloads/', import.meta.url))
@@ -141,6 +141,7 @@ applyDailyProductionTargetPatch(root)
 applyDailyTargetVisibilityPatch(root)
 applyTodayExpedienteDailyTargetPatch(root)
 applyExpeditionV13(root)
+applyExpeditionV131(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

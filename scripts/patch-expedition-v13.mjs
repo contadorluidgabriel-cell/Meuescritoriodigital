@@ -22,5 +22,20 @@ export function applyExpeditionV13(root) {
     source=required(source,'    </header>','    </header>\n    <MeuExpediente office={office} update={update} owner={expedienteOwner} day={day} />','Meu Dia panel')
     return "import MeuExpediente from './MeuExpediente.jsx'\n"+source
   })
-  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V13'))
+  edit('src/components/AppChrome.jsx',source=>source.replaceAll('V12.1','V13.1'))
+}
+
+export function applyExpeditionV131(root) {
+  const path=root+'src/components/OperationalCommandCenter.jsx'
+  let source=readFileSync(path,'utf8')
+  if(source.includes('MED_EXPEDITION_V131_COLLAPSE'))return
+  source=required(source,"import MeuExpediente from './MeuExpediente.jsx'","import MeuExpediente, { useExpeditionDay } from './MeuExpediente.jsx'\nimport { expeditionForDay, expeditionIsClosed } from '../lib/expedition.js'",'day rollover and closed state')
+  source=required(source,'const day = today()','const day = useExpeditionDay()\n  const expeditionClosed = expeditionIsClosed(expeditionForDay(office, expedienteOwner, day))','current day')
+  source=required(source,'<p>{heroText}</p>','<p>{expeditionClosed ? \'Seu expediente está registrado.\' : heroText}</p>','neutral closed header')
+  source=required(source,'    <nav className="occ-tabs"','    {/* MED_EXPEDITION_V131_COLLAPSE */}\n    <ExpeditionWorkVisibility closed={expeditionClosed} day={day}>\n    <nav className="occ-tabs"','collapsed work start')
+  const end=source.lastIndexOf('\n  </div>')
+  if(end<0)throw new Error('V13.1 patch failed: collapsed work end')
+  source=source.slice(0,end)+'\n    </ExpeditionWorkVisibility>'+source.slice(end)
+  source += "\nfunction ExpeditionWorkVisibility({closed, day, children}) {\n  return closed ? <details key={day} className=\"med-exp-collapsed-work\"><summary>Consultar atividades pendentes</summary><div>{children}</div></details> : <>{children}</>\n}\n"
+  writeFileSync(path,source)
 }
