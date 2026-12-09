@@ -91,8 +91,9 @@ export function priorityRecord(office,p) {
   if(p.type==='obligation')return index(index(office?.obligations).get(String(p.id))?.clientes,'clienteId').get(String(p.clientId))
   return null
 }
-export function priorityResult(office,p) {
+export function priorityResult(office,p,{historical=false}={}) {
   if (p.result) return p.result
+  if(historical)return {state:'unknown',label:'Situação não conferida no fechamento'}
   const row=priorityRecord(office,p)
   if(!row)return {state:'unavailable',label:'Registro indisponível'}
   const status=norm(row.status)
@@ -146,8 +147,31 @@ export function removeExpeditionManual(office,owner,day,at) {
   saveRecord(office,replaceActive(record,b=>({...b,manual:list(b.manual).filter((_,i)=>i!==at)})))
   return true
 }
-function completedSteps(row) { return list(row?.etapas).filter(step => step.ativa !== false && done(step.status)).length }
-function completedSubs(row) { return list(row?.subtarefas).filter(step => step.concluida === true).length }
+// Count only changes to existing children, not insertion, removal or deactivation.
+// Legacy subtasks may lack IDs, so use label + occurrence; index is a last resort
+// only when the structure length has not changed.
+function childIndex(rows,allowIndex) {
+  const result=new Map(),occurrences=new Map()
+  list(rows).forEach((row,i)=>{
+    const label=norm(row?.titulo || row?.nome || row?.descricao)
+    const id=row?.id!=null && String(row.id)!==''?'id:'+String(row.id):label?'label:'+label:allowIndex?'index:'+i:''
+    if(!id)return
+    const n=(occurrences.get(id)||0)+1
+    occurrences.set(id,n);result.set(id+'#'+n,row)
+  })
+  return result
+}
+function changedChildren(oldRows,newRows,completed,active=()=>true) {
+  const allowIndex=list(oldRows).length===list(newRows).length
+  const before=childIndex(oldRows,allowIndex),after=childIndex(newRows,allowIndex)
+  let delta=0
+  for(const [key,previous] of before) {
+    const next=after.get(key)
+    if(!next||!active(previous)||!active(next))continue
+    delta+=Number(completed(next))-Number(completed(previous))
+  }
+  return delta
+}
 const flag = value => Number(Boolean(value))
 export function expeditionChanges(before = {}, after = {}) {
   const changes = []
@@ -162,7 +186,7 @@ export function expeditionChanges(before = {}, after = {}) {
     if (!row) continue
     const label = titleOf(row, 'Tarefa') + clientLabel(row.clientId)
     push('task', keyOf('task', id), label, flag(done(row.status))-flag(done(old.status)))
-    push('subtask', keyOf('subtask', id), label, completedSubs(row)-completedSubs(old))
+    push('subtask', keyOf('subtask', id), label, changedChildren(old.subtarefas,row.subtarefas,s=>Boolean(s.concluida)))
     if (old.quantitativo && row.quantitativo) push('quantity', keyOf('taskQuantity', id), label, qty(row.quantidadeConcluida)-qty(old.quantidadeConcluida), row.unidade || 'unidades')
   }
   for (const [id, old] of index(before.processes)) {
@@ -170,7 +194,7 @@ export function expeditionChanges(before = {}, after = {}) {
     if (!row) continue
     const label = titleOf(row, 'Processo') + clientLabel(row.clientId)
     push('process', keyOf('process', id), label, flag(done(row.status))-flag(done(old.status)))
-    push('step', keyOf('step', id), label, completedSteps(row)-completedSteps(old))
+    push('step', keyOf('step', id), label, changedChildren(old.etapas,row.etapas,s=>done(s.status),s=>s.ativa!==false))
   }
   for (const [id, old] of index(before.obligations)) {
     const row = afterObligations.get(id)

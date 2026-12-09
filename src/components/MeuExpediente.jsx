@@ -45,10 +45,10 @@ function priorityFrom(item,office,day) {
   }
   return p
 }
-function PriorityList({priorities=[],office,onRemove}) {
+function PriorityList({priorities=[],office,onRemove,historical=false}) {
   if(!priorities.length)return <p>Nenhuma prioridade definida. Você pode seguir normalmente.</p>
   return <ul className="med-exp-priorities">{priorities.map(p=>{
-    const result=priorityResult(office,p)
+    const result=priorityResult(office,p,{historical})
     return <li key={p.key}><div><strong>{p.label}</strong><small className={result.state==='done'?'med-exp-done':''}>{result.label}{result.state==='done'&&p.target?' · Concluída':''}</small></div>{onRemove?<button type="button" className="med-exp-link" onClick={()=>onRemove(p.key)} aria-label={'Remover prioridade '+p.label}>Remover</button>:null}</li>
   })}</ul>
 }
@@ -80,7 +80,7 @@ function Cycles({record,office,day}) {
   const outside=record?.outside
   const outsidePresent=Boolean(outside?.activity?.length||outside?.manual?.length)
   return <details className="med-exp-details med-exp-cycles"><summary>Histórico dos expedientes ({cycles.length})</summary>
-    {cycles.map(c=><details className="med-exp-details med-exp-cycle" key={c.id}><summary>{c.number}º ciclo · {statusLabel(c.status==='open'&&record.day<day?'unclosed':c.status)} · {timeLabel(c.openedAt)}{c.closedAt?' – '+timeLabel(c.closedAt):''}</summary><PriorityList priorities={c.priorities} office={office}/><Production record={c}/><Comparison cycle={c}/>{c.legacy?<p>Histórico importado da V13.0. Ciclos anteriores não individualizados naquela versão.</p>:null}</details>)}
+    {cycles.map(c=><details className="med-exp-details med-exp-cycle" key={c.id}><summary>{c.number}º ciclo · {statusLabel(c.status==='open'&&record.day<day?'unclosed':c.status)} · {timeLabel(c.openedAt)}{c.closedAt?' – '+timeLabel(c.closedAt):''}</summary><PriorityList priorities={c.priorities} office={office} historical={c.status!=='open'||record.day<day}/><Production record={c}/><Comparison cycle={c}/>{c.legacy?<p>Histórico importado da V13.0. Ciclos anteriores não individualizados naquela versão.</p>:null}</details>)}
     {outsidePresent?<details className="med-exp-details"><summary>Produção fora de um expediente aberto</summary><Production record={outside}/></details>:null}
     {!cycles.length&&!outsidePresent?<p>Nenhum ciclo registrado.</p>:null}
   </details>
