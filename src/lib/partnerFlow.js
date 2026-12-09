@@ -1,5 +1,5 @@
 import { chargePayments, paymentSummary } from './financePro.js'
-import { normalizeSharedCharge, partnerShares, settlementEntries } from './sharedWork.js'
+import { normalizeSharedCharge, partnerShares, settlementEntries, individualSettlements } from './sharedWork.js'
 import { partnerAllocation, partnerSettlementCash } from './partnerAccounting.js'
 
 const cents = value => Math.round(Math.max(0, Number(value) || 0) * 100)
@@ -62,9 +62,14 @@ export function buildPartnerFlow(office = {}, { partnerId = '', month = '' } = {
       })
 
       const expected = settlementEntries(charge, client).find(item => String(item.parceiroId) === id)
-      if (expected) events.push({ ...base, id: `${chargeId}:${id}:pending`, kind: 'pending', date: summary.lastPaymentDate || charge.recebidoEm || '', value: amount(expected.valor), status: expected.tipo === 'aPagar' ? 'A pagar ao parceiro' : 'A receber do parceiro', note: 'Acerto pendente após a quitação do cliente.' })
+      if (expected) events.push({ ...base, id: `${chargeId}:${id}:pending`, kind: 'pending', date: summary.lastPaymentDate || charge.recebidoEm || '', value: amount(expected.valor), status: expected.tipo === 'aPagar' ? 'A pagar ao parceiro' : 'A receber do parceiro', note: 'Acerto sobre o valor efetivamente recebido do cliente.' })
 
-      if (isReceived(charge.status) && charge.compartilhadoAcertoStatus === 'Liquidado') {
+      for(const r of individualSettlements(charge).filter(row=>String(row.parceiroId)===id&&!row.voidedAt)){
+        if(r.tipo==='aReceber')totals.settlementsToOffice+=amount(r.valor)
+        else totals.settlementsToPartner+=amount(r.valor)
+        events.push({...base,id:chargeId+':'+id+':settlement:'+r.id,kind:'settlement',date:r.data,value:amount(r.valor),status:r.tipo==='aReceber'?'Repasse recebido pelo escritório':'Repasse pago pelo escritório',account:accounts.get(String(r.contaId))||'Conta não identificada',note:'Movimentação registrada no caixa do escritório.'})
+      }
+      if (!Array.isArray(charge.compartilhadoAcertos) && isReceived(charge.status) && charge.compartilhadoAcertoStatus === 'Liquidado') {
         const settlement = partnerSettlementCash(charge, client)
         const isOfficeReceiver = allocation.receiver === 'Escritorio'
         const partnerReceiver = allocation.receiver === `partner:${id}`

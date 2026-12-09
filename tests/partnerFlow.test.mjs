@@ -61,12 +61,13 @@ test('quando o escritório recebe, o extrato identifica a saída paga ao parceir
   assert.equal(result.events.find(row => row.kind === 'settlement').status, 'Repasse pago pelo escritório')
 })
 
-test('cobrança parcial não gera repasse antecipado e mostra somente a parte quitada', () => {
+test('cobrança parcial mostra acerto proporcional sem gerar caixa automaticamente', () => {
   const partial = { ...installments[0], status: 'Parcial', pagamentos: [{ id: 'parcial', data: '2026-09-10', valorRecebido: 100 }] }
   const result = buildPartnerFlow(workspace([partial]))
   assert.equal(result.totals.customerPaidShare, 50)
   assert.equal(result.totals.customerOpenShare, 150)
-  assert.equal(result.events.filter(row => row.kind === 'settlement' || row.kind === 'pending').length, 0)
+  assert.equal(result.events.filter(row => row.kind === 'settlement').length, 0)
+  assert.equal(result.events.find(row => row.kind === 'pending').value, 50)
 })
 
 test('acerto pendente é mostrado e não é confundido com caixa liquidado', () => {
