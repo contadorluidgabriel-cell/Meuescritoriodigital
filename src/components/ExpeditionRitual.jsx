@@ -1,3 +1,4 @@
+import ExpeditionStoryExport from './ExpeditionStoryExport.jsx'
 import { openingRitual, closingRitual } from '../lib/expeditionRitual.js'
 const dateLabel=day=>new Date(day+'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'})
 const format=value=>Number(value).toLocaleString('pt-BR')
@@ -8,20 +9,22 @@ function RitualMetrics({items}) {
   return <div className="med-ritual-metrics">{items.map(item=><div key={item.key} className="med-ritual-metric"><strong>{format(item.value)}</strong><span>{item.label}</span></div>)}</div>
 }
 export function OpeningRitual({office,record,day}) {
-  const {message,number,items}=openingRitual(office,record,day)
-  return <div className="med-ritual med-ritual-opening"><div className="med-ritual-mast"><span className="med-ritual-brand">MED<span>.</span></span><span>{dateLabel(day)}</span></div>
+  const data=openingRitual(office,record,day)
+  const {message,number,items}=data
+  return <><div className="med-ritual med-ritual-opening"><div className="med-ritual-mast"><span className="med-ritual-brand">MED<span>.</span></span><span>{dateLabel(day)}</span></div>
     <div className="med-ritual-hero"><div><span className="med-ritual-eyebrow">{number>1?'REABERTURA':'ABERTURA'} · {number}º CICLO</span><h2>{message.title}</h2><p>{message.body}</p></div><div className="med-ritual-icon"><RitualIcon/></div></div>
     <div className="med-ritual-rule"/><span className="med-ritual-eyebrow">Disponíveis no Meu Dia</span><RitualMetrics items={items}/>
     <div className="med-ritual-footer"><span>MEU ESCRITÓRIO DIGITAL</span><span>Comece pelo essencial.</span></div>
-  </div>
+  </div><ExpeditionStoryExport key={'opening-'+day} phase="opening" day={day} ritual={data}/></>
 }
 export function ClosingRitual({office,record,day}) {
-  const {message,items,priority}=closingRitual(office,record)
-  return <div className="med-ritual med-ritual-closing"><div className="med-ritual-mast"><span className="med-ritual-brand">MED<span>.</span></span><span>{dateLabel(day)}</span></div>
+  const data=closingRitual(office,record)
+  const {message,items,priority}=data
+  return <><div className="med-ritual med-ritual-closing"><div className="med-ritual-mast"><span className="med-ritual-brand">MED<span>.</span></span><span>{dateLabel(day)}</span></div>
     <div className="med-ritual-hero"><div><span className="med-ritual-eyebrow">EXPEDIENTE ENCERRADO</span><h2>{message.title}</h2><p>{message.body}</p></div><div className="med-ritual-icon"><RitualIcon closed/></div></div>
     <div className="med-ritual-rule"/><span className="med-ritual-eyebrow">Seu dia em resultados</span>
     {items.length?<RitualMetrics items={items}/>:<p className="med-ritual-empty">Seu expediente está registrado. Nem todo trabalho aparece nos números.</p>}
     {priority?<div className="med-ritual-priority"><span>Prioridades do último ciclo</span><strong>{priority.done} de {priority.total} realizadas</strong></div>:null}
     <div className="med-ritual-footer"><span>MEU ESCRITÓRIO DIGITAL</span><span>Seu trabalho ficou registrado.</span></div>
-  </div>
+  </div><ExpeditionStoryExport key={'closing-'+day} phase="closing" day={day} ritual={data}/></>
 }

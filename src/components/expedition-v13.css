@@ -63,3 +63,9 @@
 .med-ritual-priority{padding:8px 0;color:#e0eaff}.med-ritual-priority>strong{color:#fff;font-weight:650}
 .med-ritual-opening~.med-exp-planning{padding:14px;border-color:#dce4f2;border-radius:12px}
 @media(max-width:560px){.med-ritual{gap:11px;padding:16px;border-radius:12px}.med-ritual-hero{align-items:flex-start}.med-ritual-icon{flex-basis:44px;width:44px;height:44px;border-radius:12px}.med-ritual-icon svg{width:27px;height:27px}.med-ritual-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.med-ritual-opening .med-ritual-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.med-ritual-metric{padding:9px}.med-ritual-opening .med-ritual-metric>span{font-size:10px}.med-ritual-footer{font-size:10px}}
+
+/* V13.1.4 — local Story preview and export. */
+.med-story-export{border:1px solid #dce4f2;border-radius:12px;padding:12px 14px;display:grid;gap:9px;min-width:0}
+.med-story-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.med-story-head strong{font-size:13px;color:#172033}.med-story-head p{margin:2px 0 0;font-size:11px;color:#667085}
+.med-story-privacy{display:flex;gap:7px;align-items:center;font-size:11px;color:#52617a}.med-story-privacy input{accent-color:#2456e8}
+.med-story-preview{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;border-top:1px solid #e9edf3;padding-top:12px}.med-story-preview img{width:min(100%,220px);height:auto;aspect-ratio:9/16;object-fit:contain;border:1px solid #dce4f2;border-radius:10px}.med-story-preview>div{display:flex;flex:1 1 160px;flex-wrap:wrap;align-items:center;gap:9px;min-width:0}.med-story-preview b,.med-story-preview p{flex-basis:100%}.med-story-download{display:inline-flex;align-items:center;min-height:36px;padding:8px 13px;box-sizing:border-box;color:#fff!important;background:#2456e8;border-radius:9px;font-size:12px;font-weight:650;text-decoration:none}.med-story-download:focus-visible{outline:2px solid #2456e8;outline-offset:3px}
