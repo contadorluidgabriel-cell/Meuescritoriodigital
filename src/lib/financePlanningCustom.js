@@ -21,7 +21,7 @@ export function saveBucket(office,draft) {
   if(rows.some(r=>r.id!==id&&r.name.trim().toLowerCase()===name.toLowerCase()))throw Error('Já existe caixinha com esse nome.')
   const goal=amount(draft.goal||0)
   const row={id,name,icon:BUCKET_ICONS.includes(draft.icon)?draft.icon:'wallet',goal,cap:Boolean(draft.cap&&goal>0),...(old?.archivedFrom?{archivedFrom:old.archivedFrom}:{})}
-  office.financeConfig={...(office.financeConfig||{}),planningBuckets:[...rows.filter(r=>r.id!==id),row]}
+  office.financeConfig={...(office.financeConfig||{}),planningBuckets:old?rows.map(r=>r.id===id?row:r):[...rows,row]}
 }
 export function archiveBucket(office,id,month) {
   if(!validMonth(month))throw Error('Competência inválida.')
@@ -51,8 +51,8 @@ export function allocationRules(policy){
 export function validateFlexiblePolicy(office,policy){
   if(!validMonth(policy.start))throw Error('Vigência inválida.')
   const withdrawals=withdrawalRules(policy).map(r=>{
-    if(!validId(r.id)||!['fixed','revenue','result','surplus'].includes(r.mode)||r.end&&(!validMonth(r.end)||r.end<policy.start))throw Error('Regra de retirada inválida.')
-    return {id:r.id,name:nameOf(r.name),mode:r.mode,value:r.mode==='fixed'?amount(r.value):percent(r.value),end:r.end||''}
+    if(!validId(r.id)||!['fixed','revenue','result','surplus'].includes(r.mode)||r.start&&!validMonth(r.start)||r.end&&(!validMonth(r.end)||r.end<(r.start||policy.start)))throw Error('Regra de retirada inválida.')
+    return {id:r.id,name:nameOf(r.name),mode:r.mode,value:r.mode==='fixed'?amount(r.value):percent(r.value),start:r.start||'',end:r.end||''}
   })
   if(new Set(withdrawals.map(r=>r.id)).size!==withdrawals.length||withdrawals.length>30)throw Error('Regras de retirada duplicadas ou em excesso.')
   const known=new Set(planningBuckets(office).map(b=>b.id))
@@ -65,7 +65,7 @@ export function validateFlexiblePolicy(office,policy){
   return {start:policy.start,withdrawalRules:withdrawals,allocationRules:allocation}
 }
 export function withdrawalTargets(values,policy,month){
-  const rules=withdrawalRules(policy).filter(r=>!r.end||month<=r.end)
+  const rules=withdrawalRules(policy).filter(r=>(!r.start||month>=r.start)&&(!r.end||month<=r.end))
   const revenue=values.recurring+values.outsourcing+values.extras+values.other
   const operating=revenue-values.expenses
   const fixed=Math.max(values.fixed,rules.filter(r=>r.mode==='fixed').reduce((n,r)=>n+money(r.value),0))
