@@ -1,5 +1,5 @@
 import { buildMissingRecurringCharges } from './financeRecurring.js'
-import { buildRecurringEntries, cashMovements } from './financeComplete.js'
+import { buildRecurringEntries, cashMovements, DEFAULT_FINANCE_CATEGORIES } from './financeComplete.js'
 import { partnerAllocation } from './partnerAccounting.js'
 
 const isMonth=m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(String(m||''))
@@ -13,7 +13,7 @@ const categories=[
   {id:'rec-terceirizacao',nome:'Terceirização',tipo:'receita',grupo:'Receita operacional',ativo:true},
   {id:variableId,nome:'Retirada variável do titular',tipo:'despesa',grupo:'Retiradas do titular',ativo:true},
 ]
-export const POLICY_EXAMPLE={fixed:1335,variablePct:25,marketingPct:50}
+export const POLICY_EXAMPLE={fixed:0,variablePct:25,marketingPct:50}
 export function policyForMonth(office,month) {
   return (office.financeConfig?.planningPolicies||[]).filter(p=>isMonth(p.start)&&p.start<=month).slice().sort((a,b)=>a.start.localeCompare(b.start)).at(-1)||null
 }
@@ -23,7 +23,7 @@ export function savePlanningPolicy(office,policy) {
   if(!isMonth(start)||[fixed,variablePct,marketingPct].some(n=>!Number.isFinite(n)||n<0)||variablePct>100||marketingPct>100||fixed>1e9)throw Error('Informe competência, valor e percentuais válidos (0 a 100%).')
   const p={start,fixed:brl(positive(fixed)),variablePct,marketingPct}
   office.financeConfig={...(office.financeConfig||{}),planningPolicies:[...(office.financeConfig?.planningPolicies||[]).filter(row=>row.start!==start),p]}
-  const existing=office.financeCategories||[]
+  const existing=office.financeCategories?.length?office.financeCategories:DEFAULT_FINANCE_CATEGORIES
   office.financeCategories=[...existing,...categories.filter(c=>!existing.some(row=>row.id===c.id))]
 }
 function empty(){return {recurring:0,outsourcing:0,extras:0,other:0,expenses:0,fixed:0,variable:0}}
@@ -34,8 +34,7 @@ function typeOfIncome(row,client={}) {
   return 'other'
 }
 function typeOfExpense(row){return row.categoriaId===fixedId?'fixed':row.categoriaId===variableId?'variable':'expenses'}
-function incomeGroup(t){return ['recurring','outsourcing','extras','other'].includes(t)}
-function finish(values,policy,realized=false) {
+function finish(values,policy) {
   const revenue=values.recurring+values.outsourcing+values.extras+values.other
   const operating=revenue-values.expenses
   // Recorded withdrawals are never counted as operating expenses or deducted twice.
@@ -64,9 +63,11 @@ export function planningMonth(office={},month,day) {
   if(month>=current){
     let id=0
     const generated=buildRecurringEntries(office,month,prefix=>'plan:'+prefix+':'+(++id))
-    const explicitHonorarios=new Set([...receivables,...generated.receivables].filter(r=>r.origem!=='recorrente'&&r.categoriaId==='rec-honorarios').map(r=>String(r.clienteId||'')))
+    const billedRecurringClients=new Set(receivables.filter(r=>r.origem==='recorrente').map(r=>String(r.clienteId||'')))
+    const extraRecurring=generated.receivables.filter(r=>!(r.categoriaId==='rec-honorarios'&&billedRecurringClients.has(String(r.clienteId||''))))
+    const explicitHonorarios=new Set([...receivables,...extraRecurring].filter(r=>r.origem!=='recorrente'&&r.categoriaId==='rec-honorarios').map(r=>String(r.clienteId||'')))
     const recurring=buildMissingRecurringCharges({clients:(office.clients||[]).filter(c=>!explicitHonorarios.has(String(c.id))&&(!c.dataEntrada||String(c.dataEntrada).slice(0,7)<=month)&&(!c.dataSaida||String(c.dataSaida).slice(0,7)>=month)),finance:office.finance||[],competence:month,makeId:()=> 'plan:client:'+(++id)})
-    for(const r of [...generated.receivables,...recurring]){receivables.push(r);virtual.add(r)}
+    for(const r of [...extraRecurring,...recurring]){receivables.push(r);virtual.add(r)}
     for(const r of generated.payables){payables.push(r);virtual.add(r)}
   }
   for(const charge of receivables){
@@ -106,7 +107,7 @@ export function planningMonth(office={},month,day) {
       actual[typeOfIncome(charge||row,client)]+=own
     }else actual[typeOfExpense(row)]+=amount
   }
-  return {month,policy,planned:finish(planned,policy),actual:finish(actual,policy,true),details,partnerHeld:brl(partnerHeld),partnerPaid:brl(partnerPaid),bankNet:brl(bankNet),unassigned:brl(unassigned),future:month>current,historyOnly:month<current}
+  return {month,policy,planned:finish(planned,policy),actual:finish(actual,policy),details,partnerHeld:brl(partnerHeld),partnerPaid:brl(partnerPaid),bankNet:brl(bankNet),unassigned:brl(unassigned),future:month>current,historyOnly:month<current}
 }
 export function annualPlanning(office,year,day) {
   if(!Number.isInteger(Number(year))||Number(year)<2000||Number(year)>2100)throw Error('Ano inválido.')
