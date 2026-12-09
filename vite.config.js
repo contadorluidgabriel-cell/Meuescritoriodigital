@@ -1,3 +1,4 @@
+import { applyFinanceCustomizationV141 } from './scripts/patch-finance-customization-v141.mjs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -143,6 +144,7 @@ applyTodayExpedienteDailyTargetPatch(root)
 applyExpeditionV13(root)
 applyExpeditionV131(root)
 applyExpeditionV1312(root)
+applyFinanceCustomizationV141(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

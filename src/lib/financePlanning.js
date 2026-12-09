@@ -1,3 +1,4 @@
+import { planningBuckets, bucketAt, validateFlexiblePolicy, withdrawalTargets, distributeBuckets } from './financePlanningCustom.js'
 import { buildMissingRecurringCharges } from './financeRecurring.js'
 import { buildRecurringEntries, cashMovements, DEFAULT_FINANCE_CATEGORIES } from './financeComplete.js'
 import { partnerAllocation } from './partnerAccounting.js'
@@ -20,9 +21,11 @@ export function policyForMonth(office,month) {
 export function savePlanningPolicy(office,policy) {
   const {start}=policy
   const fixed=Number(policy.fixed),variablePct=Number(policy.variablePct),marketingPct=Number(policy.marketingPct)
-  if(!isMonth(start)||[fixed,variablePct,marketingPct].some(n=>!Number.isFinite(n)||n<0)||variablePct>100||marketingPct>100||fixed>1e9)throw Error('Informe competência, valor e percentuais válidos (0 a 100%).')
-  const p={start,fixed:brl(positive(fixed)),variablePct,marketingPct}
-  office.financeConfig={...(office.financeConfig||{}),planningPolicies:[...(office.financeConfig?.planningPolicies||[]).filter(row=>row.start!==start),p]}
+  if(!Array.isArray(policy.withdrawalRules)&&!Array.isArray(policy.allocationRules)&&(!isMonth(start)||[fixed,variablePct,marketingPct].some(n=>!Number.isFinite(n)||n<0)||variablePct>100||marketingPct>100||fixed>1e9))throw Error('Informe competência, valor e percentuais válidos (0 a 100%).')
+  const p=Array.isArray(policy.withdrawalRules)||Array.isArray(policy.allocationRules)?validateFlexiblePolicy(office,policy):{start,fixed:brl(positive(fixed)),variablePct,marketingPct}
+  const history=office.financeConfig?.planningPolicyHistory||[]
+  const prior=(office.financeConfig?.planningPolicies||[]).find(row=>row.start===start)
+  office.financeConfig={...(office.financeConfig||{}),planningPolicies:[...(office.financeConfig?.planningPolicies||[]).filter(row=>row.start!==start),p],planningPolicyHistory:[...history,{date:new Date().toISOString(),start,previous:prior||null,policy:p}]}
   const existing=office.financeCategories?.length?office.financeCategories:DEFAULT_FINANCE_CATEGORIES
   office.financeCategories=[...existing,...categories.filter(c=>!existing.some(row=>row.id===c.id))]
 }
@@ -34,24 +37,20 @@ function typeOfIncome(row,client={}) {
   return 'other'
 }
 function typeOfExpense(row){return row.categoriaId===fixedId?'fixed':row.categoriaId===variableId?'variable':'expenses'}
-function finish(values,policy) {
+function finish(values,policy,office,month,balances) {
   const revenue=values.recurring+values.outsourcing+values.extras+values.other
   const operating=revenue-values.expenses
-  // Recorded withdrawals are never counted as operating expenses or deducted twice.
-  const fixed=policy?Math.max(values.fixed,positive(policy.fixed)):values.fixed
-  const base=operating-fixed
-  const variable=policy?Math.max(values.variable,Math.round(Math.max(0,base)*policy.variablePct/100)):values.variable
-  const retained=base-variable
-  const distributable=policy?Math.max(0,retained):0
-  const marketing=policy?Math.round(distributable*policy.marketingPct/100):0
-  return Object.fromEntries(Object.entries({...values,revenue,operating,plannedFixed:fixed,plannedVariable:variable,actualAfterWithdrawals:operating-values.fixed-values.variable,retained,marketing,reserve:distributable-marketing}).map(([k,v])=>[k,brl(v)]))
+  const {fixed,variable}=withdrawalTargets(values,policy,month)
+  const retained=operating-fixed-variable
+  const {allocations,free}=distributeBuckets(office,policy,month,retained,balances)
+  return {...Object.fromEntries(Object.entries({...values,revenue,operating,plannedFixed:fixed,plannedVariable:variable,actualAfterWithdrawals:operating-values.fixed-values.variable,retained}).map(([k,v])=>[k,brl(v)])),marketing:allocations.marketing||0,reserve:allocations.reserve||0,allocations,free:policy?free:Math.max(0,brl(retained))}
 }
 function add(values,rows,key,label,value,source){
   values[key]+=value
   rows.push({key,label,value:brl(value),source})
 }
 function monthOf(row){return String(row.competencia||row.vencimento||row.data||'').slice(0,7)}
-export function planningMonth(office={},month,day) {
+export function planningMonth(office={},month,day,projectedBalances=null) {
   if(!isMonth(month)||!isDay(day))throw Error('Período inválido.')
   const current=day.slice(0,7),policy=policyForMonth(office,month)
   const planned=empty(),actual=empty(),details=[]
@@ -107,17 +106,24 @@ export function planningMonth(office={},month,day) {
       actual[typeOfIncome(charge||row,client)]+=own
     }else actual[typeOfExpense(row)]+=amount
   }
-  return {month,policy,planned:finish(planned,policy),actual:finish(actual,policy),details,partnerHeld:brl(partnerHeld),partnerPaid:brl(partnerPaid),bankNet:brl(bankNet),unassigned:brl(unassigned),future:month>current,historyOnly:month<current}
+  const balances=budgetBalances(office),existing=activeAllocation(office,month)
+  // Re-evaluate an already confirmed allocation against its pre-allocation balance.
+  if(existing)for(const [id,value] of Object.entries(budgetAmounts(existing)))balances[id]=Math.max(0,(balances[id]||0)-value)
+  return {month,policy,planned:finish(planned,policy,office,month,projectedBalances||balances),actual:finish(actual,policy,office,month,balances),details,partnerHeld:brl(partnerHeld),partnerPaid:brl(partnerPaid),bankNet:brl(bankNet),unassigned:brl(unassigned),future:month>current,historyOnly:month<current}
 }
 export function annualPlanning(office,year,day) {
   if(!Number.isInteger(Number(year))||Number(year)<2000||Number(year)>2100)throw Error('Ano inválido.')
-  return Array.from({length:12},(_,i)=>planningMonth(office,String(year)+'-'+String(i+1).padStart(2,'0'),day))
+  const balances=budgetBalances(office),current=day.slice(0,7)
+  return Array.from({length:12},(_,i)=>{const month=String(year)+'-'+String(i+1).padStart(2,'0');const existing=activeAllocation(office,month);const result=planningMonth(office,month,day,month>=current&&!existing?balances:null);if(month>=current&&!existing)for(const [id,value] of Object.entries(result.planned.allocations))balances[id]=brl(cents(balances[id]||0)+cents(value));return result})
 }
 export function budgetEntries(office){return Array.isArray(office.financeConfig?.planningBudget)?office.financeConfig.planningBudget:[]}
+export function budgetAmounts(row){
+  return row.amounts&&typeof row.amounts==='object'?row.amounts:{marketing:Number(row.marketing||0),reserve:Number(row.reserve||0)}
+}
 export function budgetBalances(office) {
-  const result={marketing:0,reserve:0}
-  for(const row of budgetEntries(office)){result.marketing+=cents(row.marketing);result.reserve+=cents(row.reserve)}
-  return {marketing:brl(result.marketing),reserve:brl(result.reserve)}
+  const result=Object.fromEntries(planningBuckets(office).map(b=>[b.id,0]))
+  for(const row of budgetEntries(office))for(const [id,value] of Object.entries(budgetAmounts(row)))if(Object.hasOwn(result,id))result[id]+=cents(value)
+  return Object.fromEntries(Object.entries(result).map(([id,value])=>[id,brl(value)]))
 }
 export function activeAllocation(office,month){
   const rows=budgetEntries(office),reversed=new Set(rows.filter(r=>r.kind==='reversal').map(r=>r.reverses))
@@ -127,23 +133,51 @@ function append(office,row) {
   const rows=budgetEntries(office)
   if(!row.id||rows.some(r=>r.id===row.id))throw Error('Registro duplicado.')
   const balances=budgetBalances(office)
-  if(cents(balances.marketing)+cents(row.marketing)<0||cents(balances.reserve)+cents(row.reserve)<0)throw Error('Saldo da caixinha insuficiente.')
+  for(const [id,value] of Object.entries(budgetAmounts(row))){
+    if(!Object.hasOwn(balances,id)||!Number.isFinite(Number(value)))throw Error('Caixinha ou valor inválido.')
+    if(cents(balances[id])+cents(value)<0)throw Error('Saldo da caixinha insuficiente.')
+  }
   office.financeConfig={...(office.financeConfig||{}),planningBudget:[...rows,row]}
 }
 export function allocateBudget(office,month,day,id) {
   if(!isDay(day)||!isMonth(month)||month>day.slice(0,7))throw Error('Selecione um mês atual ou passado.')
   if(activeAllocation(office,month))throw Error('Já existe destinação confirmada para esse mês.')
   const data=planningMonth(office,month,day)
-  if(!data.policy||data.actual.retained<=0)throw Error('Não há sobra realizada disponível para destinação.')
-  append(office,{id,kind:'allocation',month,date:day,marketing:data.actual.marketing,reserve:data.actual.reserve})
+  const amounts=data.actual.allocations
+  if(!data.policy||data.actual.retained<=0||!Object.values(amounts).some(v=>v>0))throw Error('Não há sobra realizada disponível para destinação.')
+  append(office,{id,kind:'allocation',month,date:day,amounts,marketing:amounts.marketing||0,reserve:amounts.reserve||0})
+}
+function validateOperation(office,bucket,value,day){
+  if(!isDay(day)||!planningBuckets(office).some(b=>b.id===bucket)||!Number.isFinite(Number(value))||positive(value)<=0||Number(value)>1e9)throw Error('Informe um valor válido.')
+}
+function ensureActive(office,id,day){
+  if(!planningBuckets(office).some(b=>b.id===id&&bucketAt(b,day.slice(0,7))))throw Error('Caixinha arquivada ou inexistente.')
 }
 export function useBudget(office,bucket,value,day,id,note='') {
-  if(!isDay(day)||!['marketing','reserve'].includes(bucket)||!Number.isFinite(Number(value))||positive(value)<=0)throw Error('Informe um valor válido.')
-  append(office,{id,kind:'use',date:day,marketing:bucket==='marketing'?-brl(positive(value)):0,reserve:bucket==='reserve'?-brl(positive(value)):0,note:String(note||'').trim().slice(0,160)})
+  validateOperation(office,bucket,value,day)
+  append(office,{id,kind:'use',date:day,amounts:{[bucket]:-brl(positive(value))},note:String(note||'').trim().slice(0,160)})
+}
+export function contributeBudget(office,bucket,value,day,id,note=''){
+  validateOperation(office,bucket,value,day);ensureActive(office,bucket,day)
+  append(office,{id,kind:'contribution',date:day,amounts:{[bucket]:brl(positive(value))},note:String(note||'').trim().slice(0,160)})
+}
+export function transferBudget(office,from,to,value,day,id,note=''){
+  validateOperation(office,from,value,day);validateOperation(office,to,value,day);ensureActive(office,to,day)
+  if(from===to)throw Error('Escolha duas caixinhas diferentes.')
+  const v=brl(positive(value));append(office,{id,kind:'transfer',date:day,amounts:{[from]:-v,[to]:v},note:String(note||'').trim().slice(0,160)})
 }
 export function reverseBudget(office,id,day,newId) {
   if(!isDay(day))throw Error('Data inválida.')
   const rows=budgetEntries(office),row=rows.find(r=>r.id===id)
   if(!row||row.kind==='reversal'||rows.some(r=>r.reverses===id))throw Error('Registro já estornado ou não encontrado.')
-  append(office,{id:newId,kind:'reversal',date:day,reverses:id,month:row.month,marketing:-row.marketing,reserve:-row.reserve})
+  append(office,{id:newId,kind:'reversal',date:day,reverses:id,month:row.month,amounts:Object.fromEntries(Object.entries(budgetAmounts(row)).map(([k,v])=>[k,-v]))})
+}
+export function simulatePlanning(office,month,day,{clients=0,fee=0,cost=0,lostRevenue=0}={}){
+  const nums=[clients,fee,cost,lostRevenue].map(Number)
+  if(nums.some(n=>!Number.isFinite(n)||n<0||n>1e9)||!Number.isInteger(nums[0]))throw Error('Cenário inválido.')
+  const base=planningMonth(office,month,day),v=base.planned
+  const values=Object.fromEntries(Object.keys(empty()).map(k=>[k,positive(v[k])]))
+  values.recurring=Math.max(0,values.recurring+positive(nums[0]*nums[1])-positive(nums[3]))
+  values.expenses+=positive(nums[2])
+  return {base:v,scenario:finish(values,base.policy,office,month,budgetBalances(office))}
 }
