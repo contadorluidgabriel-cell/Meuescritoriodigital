@@ -8,7 +8,7 @@ const assert=(v,msg)=>{if(!v)throw Error(msg)}
 for(const width of [1440,768,390,320]){
  const page=await browser.newPage({viewport:{width,height:900},timezoneId:'America/Belem'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'partners',exact:true}).waitFor()
- for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick','clients']){
+ for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick','clients','dashboard']){
   await check(view+' '+width+'px layout',async()=>{await page.getByRole('button',{name:view,exact:true}).click();await page.waitForTimeout(150);await page.screenshot({path:'audit-screenshots/'+view+'-'+width+'.png',fullPage:true});const s=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert(s.scroll<=width+2,'horizontal page overflow '+JSON.stringify(s));assert(!errors.length,'runtime: '+errors.join('; '))})
  }
  await page.close()
@@ -262,6 +262,23 @@ await check('standalone portal demo: navigation and mobile isolation',async()=>{
 })
 await portal.close()
 
+const dashboardPage=await browser.newPage({viewport:{width:1280,height:900}})
+await dashboardPage.goto('http://127.0.0.1:4179/audit.html')
+await check('dashboard with expedition history renders management metrics',async()=>{
+ await dashboardPage.getByRole('button',{name:'dashboard',exact:true}).click()
+ await dashboardPage.getByRole('heading',{name:'Painel do Escritório',exact:true}).waitFor()
+ await dashboardPage.getByRole('heading',{name:'Histórico de expedientes',exact:true}).waitFor()
+ await dashboardPage.getByText('Receita recorrente',{exact:true}).waitFor()
+ assert(await dashboardPage.getByRole('alert').count()===0,'unexpected dashboard recovery')
+})
+await check('dashboard render failure does not remove expedition history or navigation',async()=>{
+ await dashboardPage.getByRole('button',{name:'dashboard-fault',exact:true}).click()
+ await dashboardPage.getByRole('heading',{name:'Painel do Escritório indisponível'}).waitFor()
+ await dashboardPage.getByRole('heading',{name:'Histórico de expedientes',exact:true}).waitFor()
+ await dashboardPage.getByRole('button',{name:'Voltar ao Meu Dia',exact:true}).click()
+ await dashboardPage.getByRole('button',{name:'Registrar repasse',exact:true}).first().waitFor()
+})
+await dashboardPage.close()
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

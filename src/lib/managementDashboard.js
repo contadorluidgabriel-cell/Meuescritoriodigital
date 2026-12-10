@@ -5,7 +5,8 @@ import { normalizeText } from './textUtils.js'
 
 const DAY_MS = 86400000
 const cancelled = value => normalizeText(value) === 'cancelado'
-const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'
+const labelText = (value,fallback) => typeof value === 'string' && value.trim() ? value : typeof value === 'number' ? String(value) : typeof value?.name === 'string' ? value.name : typeof value?.nome === 'string' ? value.nome : fallback
+const clientName = client => labelText(client?.razao || client?.nome || client?.fantasia, 'Cliente')
 
 function monthOffset(day, offset) {
   const [year, month] = String(day || '').split('-').map(Number)
@@ -57,7 +58,7 @@ export function buildManagementDashboard(office = {}, { day = '' } = {}) {
   const concentration = monthlyFees > 0 ? largestFee * 100 / monthlyFees : 0
   const regimeMap = new Map()
   recurring.forEach(client => {
-    const key = client.tributacao || 'Não informado'
+    const key = labelText(client.tributacao, 'Não informado')
     regimeMap.set(key, (regimeMap.get(key) || 0) + 1)
   })
   const regimes = [...regimeMap.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label, 'pt-BR'))
@@ -70,7 +71,7 @@ export function buildManagementDashboard(office = {}, { day = '' } = {}) {
   }
   const departmentMap = new Map()
   work.forEach(item => {
-    const label = departmentFor(item, sourceMaps)
+    const label = labelText(departmentFor(item, sourceMaps), 'Geral')
     const row = departmentMap.get(label) || { label, open: 0, overdue: 0, waiting: 0, critical: 0, withDeadline: 0, onTime: 0 }
     row.open += 1
     if (item.due) {
