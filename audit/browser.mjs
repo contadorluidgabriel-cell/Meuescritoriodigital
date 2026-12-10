@@ -301,6 +301,22 @@ await check('standalone portal demo: navigation and mobile agenda isolation',asy
  }
  assert(external.length===0,'demo made external requests')
 })
+await check('portal authentication preview never accepts credentials or calls external services',async()=>{
+ const calls=[];const page=await browser.newPage({viewport:{width:320,height:720}})
+ page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))calls.push(r.url())})
+ await page.goto('http://127.0.0.1:4179/portal/auth-preview.html')
+ await page.getByRole('heading',{name:'Entrar com CPF/CNPJ'}).waitFor()
+ assert(await page.getByLabel('CPF ou CNPJ',{exact:true}).isDisabled(),'real document collection enabled')
+ assert(await page.getByLabel('Senha',{exact:true}).isDisabled(),'real password collection enabled')
+ await page.getByRole('button',{name:'Primeiro acesso',exact:true}).click()
+ assert(await page.getByLabel('Nova senha',{exact:true}).isDisabled(),'real password change enabled')
+ await page.getByRole('button',{name:'Esqueci a senha',exact:true}).click()
+ await page.getByRole('heading',{name:'Recuperar acesso'}).waitFor()
+ assert((await page.evaluate(()=>document.documentElement.scrollWidth))<=321,'authentication preview overflows mobile')
+ assert(calls.length===0,'authentication preview called external endpoint')
+ await page.screenshot({path:'audit-screenshots/portal-auth-preview.png'})
+ await page.close()
+})
 await portal.close()
 
 const dashboardPage=await browser.newPage({viewport:{width:1280,height:900}})
