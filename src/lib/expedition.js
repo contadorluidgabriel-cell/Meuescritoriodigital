@@ -52,7 +52,8 @@ function normalizeRecord(raw) {
 }
 export const expeditionRecords = (office, owner) => owner ? list(office?.ui?.meuExpedienteV13).filter(row=>row?.owner===owner).map(normalizeRecord) : []
 export const expeditionForDay = (office, owner, day) => expeditionRecords(office,owner).find(row=>row.day===day) || null
-export const activeExpeditionCycle = record => record?.cycles?.at(-1)?.status==='open' ? record.cycles.at(-1) : null
+// Weekly summaries contain a numeric cycle count, not an array of cycle records.
+export const activeExpeditionCycle = record => Array.isArray(record?.cycles) && record.cycles.at(-1)?.status==='open' ? record.cycles.at(-1) : null
 export const expeditionIsClosed = record => record?.status==='closed'
 function saveRecord(office,record) {
   if (!office.ui || typeof office.ui!=='object' || Array.isArray(office.ui)) office.ui={}
