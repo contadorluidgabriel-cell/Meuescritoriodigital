@@ -1,10 +1,11 @@
+import {isPortalOwner} from '../lib/portalScope.js'
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from '../lib/supabase.js'
 const labels={finance:'Financeiro e cobranças',services:'Serviços autorizados',documents:'Documentos publicados',notices:'Comunicados'}
 const flags=value=>Object.fromEntries(Object.keys(labels).map(k=>[k,value?.[k]===true]))
 export default function ClientPortalDraft({client,access}){
  const workspace=access?.workspace?.id||'',clientId=String(client.id||'')
- const owner=Boolean(workspace&&access?.workspace?.owner_user_id&&String(access.workspace.owner_user_id)===String(access?.membership?.user_id)&&access?.membership?.role==='admin'&&access?.membership?.status==='active')
+ const owner=isPortalOwner(access)
  const stored=client.portalDraft||{},[email,setEmail]=useState(stored.email||client.email||''),[permissions,setPermissions]=useState(()=>flags(stored.permissions)),[notice,setNotice]=useState(''),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[grant,setGrant]=useState(null)
  const generation=useRef(0)
  async function request(action,extra={}){
