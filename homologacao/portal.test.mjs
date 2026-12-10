@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {after,test} from 'node:test'
 import {randomUUID} from 'node:crypto'
 import pg from 'pg'
-import {authClient,bucket,cookie} from './backend.mjs'
+import {authClient,bucket,cookie,createBackend} from './backend.mjs'
 import {readConfig} from './config.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
 
@@ -132,6 +132,44 @@ test('Supabase real em homologação: administração, ciclo de acesso, seis mó
     assert.deepEqual((await call('document',{body:{id:doc.id},session:a})).val,pdf)
     assert.equal((await adm('unpublish','cliente-a',{id:doc.id})).status,200)
     assert.equal((await call('document',{body:{id:doc.id},session:a})).status,403)
+  })
+  await t.test('documento do Drive usa somente referência e autorização atual',async()=>{
+    const snapshot=(await db.query('select payload from public.office_workspace_snapshots where workspace_id=$1',[office])).rows[0].payload
+    const next=structuredClone(snapshot)
+    const folder='pasta-teste-drive-001'
+    const file='arquivo-teste-drive-01'
+    next.med_clientes[0].drive='https://drive.google.com/drive/folders/'+folder
+    next.med_clientes[1].drive='https://drive.google.com/drive/folders/pasta-teste-drive-002'
+    await db.query('update public.office_workspace_snapshots set payload=$2 where workspace_id=$1',[office,next])
+    const document=Buffer.from('PDF sintético entregue pelo adaptador')
+    const drive={
+      canPublish:async(id,parent)=>id===file && parent===folder,
+      download:async(id,parent)=>id===file && parent===folder?document:null,
+    }
+    const backend=createBackend(config,{drive})
+    const aToken=a.slice(cookie.length+1)
+    const bToken=b.slice(cookie.length+1)
+    const source='https://drive.google.com/file/d/'+file+'/view?usp=sharing'
+    const title='Referência Drive Alfa'
+    const body={operation:'publish',kind:'documents',source,title}
+    let item
+    try {
+      await assert.rejects(backend.admin(owner.access_token,'cliente-b',body),{status:403})
+      await backend.admin(owner.access_token,'cliente-a',body)
+      const overview=await backend.client(aToken,'overview')
+      item=overview.documents.find(doc=>doc.title===title)
+      assert.ok(item)
+      assert.ok(!JSON.stringify(item).includes(file))
+      assert.deepEqual(await backend.client(aToken,'document',{id:item.id}),document)
+      await assert.rejects(backend.client(bToken,'document',{id:item.id}),{status:403})
+      next.med_clientes[1].drive=next.med_clientes[0].drive
+      await db.query('update public.office_workspace_snapshots set payload=$2 where workspace_id=$1',[office,next])
+      await assert.rejects(backend.client(aToken,'document',{id:item.id}),{status:403})
+    } finally {
+      if(item) await backend.admin(owner.access_token,'cliente-a',{operation:'unpublish',id:item.id})
+      await db.query('update public.office_workspace_snapshots set payload=$2 where workspace_id=$1',[office,snapshot])
+      await backend.close()
+    }
   })
   await t.test('solicitação idempotente, retorno administrativo e permissão em tempo real',async()=>{
     const body={id:randomUUID(),category:'Alteração cadastral',title:'Pedido de homologação',body:'Mensagem sintética'}

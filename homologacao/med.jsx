@@ -98,11 +98,11 @@ function Management({client,session}) {
       <button onClick={()=>setClaim('')}>Ocultar código</button></div>}
     {canManage && <section>
       <h3>Publicações</h3>
-      <form onSubmit={upload}>
+      {!data.driveDocuments && <form onSubmit={upload}>
         <label className="field"><span>Adicionar PDF privado (até 5 MB)</span>
           <input name="document" type="file" accept=".pdf,application/pdf" required disabled={busy}/></label>
         <button type="submit" disabled={busy}>Guardar PDF</button>
-      </form>
+      </form>}
       <form onSubmit={event=>{
         event.preventDefault()
         const fields=new FormData(event.currentTarget)
@@ -111,12 +111,16 @@ function Management({client,session}) {
         <label className="field"><span>Módulo</span><select value={kind} onChange={e=>{setKind(e.target.value);setSource('')}}>
           {['services','agenda','notices','documents'].map(key=><option key={key} value={key}>{labels[key]}</option>)}
         </select></label>
-        {kind!=='notices' && <label className="field"><span>Registro do cliente</span><select required value={source} onChange={e=>setSource(e.target.value)}>
+        {kind==='documents' && data.driveDocuments && (data.driveFolder?
+          <label className="field"><span>Link do PDF no Google Drive</span>
+            <input type="url" required maxLength={240} value={source} onChange={e=>setSource(e.target.value)}/></label>
+          :<p>Cadastre uma pasta exclusiva do Drive na ficha do cliente.</p>)}
+        {kind!=='notices' && !(kind==='documents' && data.driveDocuments) && <label className="field"><span>Registro do cliente</span><select required value={source} onChange={e=>setSource(e.target.value)}>
           <option value="">Selecione</option>{data.sources[kind].map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>}
         <label className="field"><span>Título para o cliente</span><input name="title" required maxLength={120}/></label>
         <label className="field"><span>Mensagem para o cliente</span><textarea name="message" maxLength={1500}/></label>
-        <button disabled={busy}>Publicar</button>
+        <button disabled={busy || kind==='documents' && data.driveDocuments && !data.driveFolder}>Publicar</button>
       </form>
       <ul>{data.publications.map(pub=><li key={pub.id}>{labels[pub.kind]} · {pub.title} <button disabled={busy} onClick={()=>perform('unpublish',{id:pub.id})}>Retirar publicação</button></li>)}</ul>
       <h3>Solicitações recebidas</h3>

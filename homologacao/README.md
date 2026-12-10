@@ -30,7 +30,7 @@ node homologacao/serve.mjs
 Com o gateway e a aplicação em execução:
 
 ```sh
-node --test homologacao/portal.test.mjs
+node --test homologacao/drive-documents.test.mjs homologacao/portal.test.mjs
 node homologacao/browser.mjs
 ```
 
@@ -40,7 +40,7 @@ Os testes trabalham com Auth e Storage locais reais e fixtures sintéticas. O pr
 
 - O painel homologa emissão e recuperação por código individual de 30 minutos. O contador verifica o canal e entrega o código. O código e o token de sessão são registrados por hash; senhas ficam sob gestão do Supabase Auth. A sessão tem duração máxima de quatro horas.
 - A leitura consulta o snapshot do escritório permitido, valida a titularidade e devolve projeções restritas. As cobranças usam o cálculo do MED. Agenda usa vencimentos registrados e obrigações publicadas. Comunicados e lembretes são exibidos dentro do portal.
-- Pela ficha, o proprietário autorizado pode guardar um PDF de até 5 MB no bucket privado e publicá-lo em uma ação separada. A homologação usa PDFs sintéticos. O download passa pelo servidor e revalida sessão, vínculo, permissão e publicação. Retirar a publicação bloqueia novos downloads. O arquivo fica guardado para eventual republicação. Para arquivos reais, homologar a política de retenção e a verificação antimalware. Os canais externos de notificação ainda precisam de validação.
+- O Google Drive é a fonte dos documentos reais. Pela ficha, o proprietário indica um PDF já existente dentro da pasta exclusiva registrada no campo Google Drive do cliente. O Supabase guarda a referência e as permissões de publicação. O bucket local é usado apenas para PDFs sintéticos quando a integração Drive está desativada. O download passa pelo servidor e revalida sessão, vínculo, permissão e publicação. Retirar a publicação bloqueia novos downloads. O arquivo fica guardado para eventual republicação. Para arquivos reais, homologar a política de retenção e a verificação antimalware. Os canais externos de notificação ainda precisam de validação.
 - O stack reduzido aplica o esquema de referência com os controles do portal. Ele não reproduz todos os serviços nem todas as funções internas de um projeto Supabase gerenciado. A versão reduzida do Storage destina-se exclusivamente a testes privados. A paridade com os componentes gerenciados, a política de senhas comprometidas e o comportamento da infraestrutura hospedada são verificações de pré-liberação.
 - O desligamento local equivale a parar o servidor. Antes de qualquer implantação, definir a rota de servidor na Vercel com gate fechado, separar credenciais e papéis de execução, conferir migrações e validar a reversão em ambiente isolado. A aplicação em produção depende de aprovação depois da homologação.
 
@@ -53,3 +53,9 @@ Os testes trabalham com Auth e Storage locais reais e fixtures sintéticas. O pr
 ## Infraestrutura da próxima homologação
 
 A consulta ao Supabase encontrou a organização no plano gratuito e nenhuma branch de desenvolvimento no projeto MED. Há um segundo projeto, cuja consulta de metadados retornou erro de conexão. Confirme a finalidade dele e valide o isolamento antes de aplicar qualquer esquema. Os projetos oficiais da Vercel não listaram ambientes personalizados. Um Preview precisará de proteção verificada e de credenciais exclusivas de um Supabase confirmado para testes.
+
+### Ensaio da integração Google Drive
+
+O caminho de referência usa a API do Drive em modo leitura. Com o servidor local parado, configure `MED_HOMOLOG_DRIVE_READ_TOKEN` de curta duração para uma identidade dedicada, com acesso somente às pastas sintéticas do ensaio. A integração permanece desligada sem essa variável. Use pastas exclusivas registradas na ficha e arquivos PDF diretamente dentro delas.
+
+O servidor verifica pasta, tipo, tamanho, disponibilidade e permissões de compartilhamento na publicação e em cada download. Bloqueia compartilhamento por domínio ou com qualquer pessoa, atalhos e pastas cadastradas para mais de um cliente. O portal não recebe o link, o ID do Drive ou as credenciais. A integração automatizada testa a autorização e o contrato da API com respostas sintéticas. Antes de liberar, validar com uma pasta de teste real do Drive e uma identidade de serviço dedicada que possa consultar as permissões efetivas. Nunca use a conta pessoal do contador para conceder acesso amplo.

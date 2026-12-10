@@ -4,6 +4,7 @@ import pg from 'pg'
 import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPortalIdentity,
   updatePortalPassword, verifyPortalPassword} from '../supabase/functions/_shared/portal-credentials.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
+import {clientDriveFolder,driveFileId} from './drive-documents.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
 
 export const bucket = 'portal-v16-homologacao'
@@ -44,7 +45,7 @@ export function authClient(config, key = config.anon) {
   return createClient(config.api, key, {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
 }
 
-export function createBackend(config) {
+export function createBackend(config,{drive}={}) {
   const pool = new pg.Pool({connectionString:config.backendDb, max:8, connectionTimeoutMillis:4000})
   const service = authClient(config, config.service)
   const transact = async run => {
@@ -122,9 +123,9 @@ export function createBackend(config) {
         const publications = current ? await listPublications(db,id) : []
         const requests = current ? await listRequests(db,id) : []
         const sources = data ? eligibleSources(data.payload,id) : {services:[],agenda:[]}
-        const documents = data && /^[a-zA-Z0-9_-]{1,200}$/.test(id)
+        const documents = !drive && data && /^[a-zA-Z0-9_-]{1,200}$/.test(id)
           ? await service.storage.from(bucket).list(filePrefix(id),{limit:documentLimit}) : null
-        return {eligible:!!data, state:current?.state || 'none', permissions:permissionsFor(current?.permissions),
+        return {eligible:!!data, driveDocuments:!!drive, driveFolder:!!clientDriveFolder(data), state:current?.state || 'none', permissions:permissionsFor(current?.permissions),
           publications, requests, sources:{services:sources.services.map(s=>({id:String(s.id),label:text(s.tipo || s.titulo)||'Serviço'})),
             agenda:sources.agenda.map(s=>({id:s.id,label:s.internalLabel})),
             documents:rows(documents?.data).filter(d=>d.id).map(d=>({id:d.name,label:pdfLabel(d.name)}))}}
@@ -165,7 +166,11 @@ export function createBackend(config) {
         const sources = eligibleSources(data.payload,id)
         const owned = kind==='services' || kind==='agenda' ? sources[kind].some(item=>String(item.id)===source) : false
         let sourceId = source
-        if (kind==='documents') {
+        if (kind==='documents' && drive) {
+          const file=driveFileId(source)
+          if(!file || !await drive.canPublish(file,clientDriveFolder(data)))throw denied()
+          sourceId='drive:'+file
+        } else if (kind==='documents') {
           if (!isPdfName(source)) throw bad('Selecione um PDF deste cliente.')
           const listed = await service.storage.from(bucket).list(filePrefix(id),{search:source,limit:documentLimit})
           if (listed.error || !listed.data.some(file=>file.id && file.name===source)) throw denied()
@@ -194,6 +199,7 @@ export function createBackend(config) {
       const current=await account(db,id)
       const data=await workspaceData(db,id)
       if (!current || current.state==='revoked' || !data || data.document!==current.document_key) throw denied()
+      if (drive) throw denied()
       const bytes=await readPdf()
       const name=pdfName(filename,bytes)
       const files=service.storage.from(bucket)
@@ -295,7 +301,8 @@ export function createBackend(config) {
     return asClient(session,async(db,current,data)=>{
       const id=current.client_id
       if (operation==='overview') {
-        const publications=await listPublications(db,id)
+        const publications=(await listPublications(db,id)).filter(publication =>
+          publication.kind!=='documents' || publication.source_id.startsWith('drive:')===Boolean(drive))
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
         return project(current,data,publications,requests)
       }
@@ -309,6 +316,12 @@ export function createBackend(config) {
       if (operation==='document' && current.permissions.documents===true && isUuid(body.id)) {
         const pub=await first(db,'select source_id from '+tbl('publications')+
           " where workspace_id=$1 and client_id=$2 and id=$3 and kind='documents'",[office,id,body.id])
+        if (drive) {
+          if(!pub?.source_id.startsWith('drive:'))throw denied()
+          const pdf=await drive.download(pub.source_id.slice(6),clientDriveFolder(data))
+          if(!pdf)throw denied()
+          return pdf
+        }
         if (!isPdfName(pub?.source_id)) throw denied()
         const result=await service.storage.from(bucket).download(filePrefix(id)+'/'+pub.source_id)
         if (result.error || result.data.size>pdfMaxBytes) throw denied()
