@@ -35,6 +35,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build patched production source
+        id: med_build
         run: pnpm build
 
       - name: Regression tests on patched source
@@ -42,3 +43,19 @@ jobs:
 
       - name: Verify legacy bundle
         run: test -s dist/legacy-v10-7.html
+
+      - name: Browser audit with synthetic data (isolated)
+        if: always() && steps.med_build.outcome == 'success'
+        run: |
+          npm install --prefix /tmp/med-audit playwright@1.51.1 --no-audit --no-fund
+          /tmp/med-audit/node_modules/.bin/playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 4179 > /tmp/med-vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4179/audit.html > /dev/null && break; sleep 1; done
+          node audit/browser.mjs
+      - name: Archive audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: med-v142-audit-screenshots
+          path: audit-screenshots/
+          if-no-files-found: ignore
