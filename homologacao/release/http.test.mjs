@@ -1,0 +1,83 @@
+import {createServer} from 'node:http'
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {createPortalHandler} from './http.mjs'
+
+const portalOrigin='https://portal-cliente-luid-gabriel.vercel.app'
+const medOrigin='https://meu-escritorio-digital.vercel.app'
+async function serverTest(t,backend){
+  const server=createServer(createPortalHandler({portalOrigin,medOrigin,backend,clientIp:()=> '192.0.2.1'}))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>new Promise(resolve=>server.close(resolve)))
+  const origin='http://127.0.0.1:'+server.address().port
+  return (route,body,{from=portalOrigin,method=body?'POST':'GET',cookie,token}={})=>fetch(origin+'/api/portal/'+route,{
+    method,headers:{Origin:from,...(cookie?{Cookie:cookie}:{}),...(token?{Authorization:'Bearer '+token}:{}),
+      ...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,
+  })
+}
+
+test('o endpoint fechado não emite sessão e informa indisponibilidade',async t=>{
+  const call=await serverTest(t,undefined)
+  const result=await call('login',{document:'00000000000',password:'ficticia'})
+  assert.equal(result.status,503)
+  assert.equal(result.headers.get('set-cookie'),null)
+  assert.equal(result.headers.get('cache-control'),'no-store')
+})
+
+test('somente origens autorizadas acessam rotas de cliente ou da ficha',async t=>{
+  const call=await serverTest(t,{
+    authenticate:(route,body,ip)=>{
+      assert.equal(route,'login')
+      assert.equal(ip,'192.0.2.1')
+      assert.deepEqual(body,{document:'documento-ficticio'})
+      return 'sessao-ficticia'
+    },
+    client:(cookie,operation)=>{
+      assert.equal(cookie,'sessao-ficticia')
+      assert.equal(operation,'overview')
+      return {documents:[{id:'apenas-local'}],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-ficticia'}
+    },
+    admin:(bearer,id,body)=>{
+      assert.equal(bearer,'token.interno.teste')
+      assert.equal(id,'cliente-ficticio')
+      assert.equal(body.operation,'status')
+      return {sources:{documents:[{id:'apenas-local'}]},publications:[{kind:'documents'},{kind:'notices'}]}
+    },
+  })
+  assert.equal((await call('login',{document:'documento-ficticio'},{from:'https://outro.invalid'})).status,403)
+  const login=await call('login',{document:'documento-ficticio'})
+  assert.equal(login.status,200)
+  const cookie=login.headers.get('set-cookie')
+  assert.match(cookie,/^__Host-med_portal=sessao-ficticia; Path=\/; HttpOnly; Secure; SameSite=Strict/)
+  const profile=await call('overview',null,{cookie:cookie.split(';')[0]})
+  assert.deepEqual(await profile.json(),{documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-ficticia'})
+  assert.equal((await call('admin',{operation:'status'})).status,403)
+  const preflight=await call('admin',null,{method:'OPTIONS',from:medOrigin})
+  assert.equal(preflight.status,204)
+  assert.equal(preflight.headers.get('access-control-allow-origin'),medOrigin)
+  const status=await call('admin',{operation:'status',clientId:'cliente-ficticio'},{from:medOrigin,token:'token.interno.teste'})
+  assert.deepEqual(await status.json(),{sources:{documents:[]},publications:[{kind:'notices'}]})
+  assert.equal((await call('admin',{operation:'publish',kind:'documents'},{from:medOrigin})).status,400)
+  assert.equal((await call('document-upload',{clientId:'cliente-ficticio'})).status,404)
+})
+
+test('produção e Preview exigem habilitação distinta e projeto Supabase separado',async()=>{
+  const {configuration}=await import('./config.mjs')
+  const ref='abcdefghijklmnopqrst'
+  const productionRef='pbwnzkmbcuoyyoojgnay'
+  const forRef=r=>({
+    MED_PORTAL_SUPABASE_URL:'https://'+r+'.supabase.co',
+    MED_PORTAL_DATABASE_URL:'postgres://med_portal_runtime@db.'+r+'.supabase.co:5432/postgres?sslmode=verify-full',
+    MED_PORTAL_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_teste',MED_PORTAL_SUPABASE_SERVER_KEY:'teste',
+    MED_PORTAL_RATE_LIMIT_KEY:'ab'.repeat(32),
+  })
+  assert.equal(configuration({}),null)
+  assert.equal(configuration({VERCEL_ENV:'preview',MED_PORTAL_ENABLED:'true'}),null)
+  const stage={VERCEL_ENV:'preview',MED_PORTAL_STAGE_ENABLED:'true',VERCEL_URL:'portal-preview.vercel.app',MED_PORTAL_STAGE_MED_HOST:'med-preview.vercel.app'}
+  assert.throws(()=>configuration({...stage,...forRef(productionRef)}))
+  assert.throws(()=>configuration({...stage,...forRef(ref),MED_PORTAL_STAGE_MED_HOST:'meu-escritorio-digital.vercel.app'}))
+  assert.equal(configuration({...stage,...forRef(ref)}).portalOrigin,'https://portal-preview.vercel.app')
+  const production={VERCEL_ENV:'production',MED_PORTAL_ENABLED:'true'}
+  assert.throws(()=>configuration({...production,...forRef(ref)}))
+  assert.equal(configuration({...production,...forRef(productionRef)}).portalOrigin,portalOrigin)
+})

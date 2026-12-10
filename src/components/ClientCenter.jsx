@@ -1,5 +1,7 @@
 import {isPortalOwner} from '../lib/portalScope.js'
 import ClientPortalDraft from './ClientPortalDraft.jsx'
+import PortalV16Management,{requestPortalAdmin} from './PortalV16Management.jsx'
+import {supabase} from '../lib/supabase.js'
 import {useMemo,useState,useEffect,useRef} from 'react'
 import {clientCenterSummary,clientCompetenceCharges,clientProcessCard,safeClientContact} from '../lib/clientCenter.js'
 import {clientFinanceTotals} from '../lib/clientProfile.js'
@@ -16,7 +18,21 @@ const empty=label=><p className="cc-empty">{label}</p>
 function Metric({label,value,onClick,tone}){return <article><button type="button" onClick={onClick} className={'cc-metric '+(tone||'')}><small>{label}</small><strong>{value}</strong></button></article>}
 function List({rows,render,emptyText}){const [limit,setLimit]=useState(20);return <div className="cc-list">{rows.slice(0,limit).map(render)}{!rows.length?empty(emptyText):null}{rows.length>limit?<button type="button" onClick={()=>setLimit(n=>n+20)}>Mostrar mais ({rows.length-limit})</button>:null}</div>}
 function ProcessCard({process,onOpen}){const p=clientProcessCard(process,today());return <article className="cc-process"><div className="cc-row"><b>{p.title}</b><span className="cc-tag">{p.status}</span></div>{p.action?<p>{p.action.actionLabel}</p>:null}{p.total?<><div className="cc-track" role="progressbar" aria-label="Progresso do processo" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100}><i style={{width:p.percent+'%'}}/></div><small>{p.done} de {p.total} etapas · {p.percent}%</small></>:null}<div className="cc-row"><small>Prazo final: {date(process.prazoFinal)}</small>{onOpen?<button type="button" onClick={()=>onOpen(p.id)}>Abrir processo</button>:null}</div></article>}
-export default function ClientCenter({client,tasks,processes,obligations,charges,financeTotals,outsourcing,partnerNames,update,onClose,onEdit,onOpenTasks,onNewProcess,onOpenProcess,onOpenFinance,previous,next,onSwitch,responsibility,followup,access,PortalManagement=ClientPortalDraft}){
+const officialPortalUrl='https://portal-cliente-luid-gabriel.vercel.app'
+const portalPreviewUrl=import.meta.env.VITE_MED_PORTAL_V16_PREVIEW_URL || ''
+const portalOrigin=/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(portalPreviewUrl)
+ ? portalPreviewUrl : officialPortalUrl
+async function requestOfficialPortal(...args) {
+ const {data:{session}}=await supabase.auth.getSession()
+ if(!session)throw Error('Sessão indisponível.')
+ return requestPortalAdmin(portalOrigin,session,...args)
+}
+function OfficialPortalManagement(props) {
+ return <PortalV16Management {...props} request={requestOfficialPortal}/>
+}
+const DefaultPortalManagement=import.meta.env.VITE_MED_PORTAL_V16_ENABLED==='true'
+ ? OfficialPortalManagement : ClientPortalDraft
+export default function ClientCenter({client,tasks,processes,obligations,charges,financeTotals,outsourcing,partnerNames,update,onClose,onEdit,onOpenTasks,onNewProcess,onOpenProcess,onOpenFinance,previous,next,onSwitch,responsibility,followup,access,PortalManagement=DefaultPortalManagement}){
  const [tab,setTab]=useState('overview'),[period,setPeriod]=useState(''),[actionMenu,setActionMenu]=useState(false)
  const heading=useRef(null),day=today()
  useEffect(()=>{heading.current?.focus()},[])

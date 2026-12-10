@@ -1,0 +1,21 @@
+# Pacote hospedável do Portal V16.0
+
+Este pacote prepara os arquivos estáticos e a função Node.js para o endereço oficial do Portal do Cliente. A montagem local não publica nem configura a Vercel. A função rejeita o login quando o acesso está desligado. O MED preserva a ficha anterior por padrão. O painel da V16 na ficha depende de `VITE_MED_PORTAL_V16_ENABLED=true` no build do MED.
+
+```sh
+npm ci --prefix homologacao
+node --test homologacao/release/http.test.mjs
+node homologacao/release/build.mjs /tmp/med-v16-release
+```
+
+A raiz gerada contém `public/`, a função do portal, a configuração da Vercel e as dependências de execução. Ela exclui credenciais e rotas de fixtures. O pacote usa o link da pasta restrita do Google Drive. As rotas de upload e download de PDFs do ambiente local ficam fora do pacote público.
+
+## Condições para a liberação
+
+1. Validar a instalação e a reversão de `homologacao/schema.sql` e `runtime-role.sql` em projeto Supabase isolado. A versão de produção foi consultada em modo leitura e não tinha as tabelas V16 nem o papel de execução no momento da preparação. O papel inicial tem `NOLOGIN`; conceder login e segredo apenas no ambiente aprovado. O SQL não cria identidades ou registros de clientes.
+2. Validar uma build privada em ambiente gerenciado com dados sintéticos, incluindo rotas Vercel, TLS do banco, login CPF/CNPJ, sessão, revogação, compartilhamento do Drive e regressões do MED. Para o Preview privado, configure `MED_PORTAL_STAGE_ENABLED=true`, `MED_PORTAL_STAGE_MED_HOST` com o host do MED de teste e as credenciais de um Supabase dedicado. A função de Preview recusa o projeto de produção e os domínios oficiais. Confirme a proteção do deployment antes de habilitar o Preview. Configure o build do MED de teste com `VITE_MED_PORTAL_V16_PREVIEW_URL` apontando para o host protegido do portal. Nenhum Preview com dados reais deve ser usado como teste.
+3. Para o ambiente oficial, configurar apenas no servidor `MED_PORTAL_SUPABASE_URL`, `MED_PORTAL_DATABASE_URL` para o papel dedicado com TLS verificado, `MED_PORTAL_SUPABASE_PUBLISHABLE_KEY`, `MED_PORTAL_SUPABASE_SERVER_KEY` e `MED_PORTAL_RATE_LIMIT_KEY`. O backend aceita o domínio Supabase do MED. O painel administrativo aceita a origem oficial do MED e uma sessão do proprietário verificada. Nenhuma chave privada usa prefixo `VITE_`.
+4. Depois da aprovação do resultado, preparar a restauração da versão atual e verificar os domínios oficiais. Manter `MED_PORTAL_ENABLED` fechado até a instalação e conferência do banco, da função e do painel administrativo. Validar o piloto antes de liberar outros clientes do próprio escritório.
+5. Para desligar, retirar a habilitação no servidor e reaplicar o deployment anterior. Invalidar as sessões registradas do portal na janela de manutenção aprovada. No Drive, retirar a permissão dos clientes cujo acesso precise ser encerrado. Preservar os registros necessários para auditoria e a operação do MED.
+
+O teste local do pacote verifica respostas HTTP e controles de origem. A Vercel, o projeto gerenciado e a reversão hospedada ainda não foram exercitados por este pacote.
