@@ -349,6 +349,24 @@ await check('portal V15.7.1 refined visual hierarchy and responsive controls',as
   assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'refined finance overflow '+w)
  }
 })
+await check('portal V15.7.2 modern layout, financial summary and document states',async()=>{
+ for(const w of [320,390,768,1024,1440]){
+  await portal.setViewportSize({width:w,height:844});await portal.evaluate(()=>location.hash='home')
+  await portal.getByRole('heading',{name:'Alfa Empresarial LTDA',exact:true}).waitFor()
+  assert(await portal.locator('.hero-breakdown').getByText('R$ 650,00',{exact:true}).count()===1,'paid total wrong')
+  assert(await portal.locator('.hero-breakdown').getByText('R$ 800,00',{exact:true}).count()===1,'charge total wrong')
+  assert(await portal.locator('.quick-panel .shortcut').count()===4,'quick links missing')
+  assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'modern home overflow '+w)
+  await portal.screenshot({path:'audit-screenshots/portal-modern-'+w+'.png',fullPage:true})
+  await portal.locator('#navigation').getByRole('link',{name:'Documentos',exact:true}).click()
+  await portal.getByText('Nenhum arquivo disponível na demonstração.',{exact:true}).waitFor()
+  assert(await portal.locator('.document-row').count()===1,'document row missing')
+  assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'document overflow '+w)
+  await portal.locator('#navigation').getByRole('link',{name:'Financeiro',exact:true}).click()
+  await portal.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'finance overflow '+w)
+ }
+})
 await check('portal authentication preview never accepts credentials or calls external services',async()=>{
  const calls=[];const page=await browser.newPage({viewport:{width:320,height:720}})
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))calls.push(r.url())})
