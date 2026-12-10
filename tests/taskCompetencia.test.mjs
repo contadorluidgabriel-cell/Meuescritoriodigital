@@ -112,7 +112,7 @@ test('interface trata competência como opcional e seleção em lote respeita o 
   assert.match(source, /Usar competência/)
   assert.match(source, /Controlar esta tarefa por competência/)
   assert.match(source, /Avançar competência automaticamente com a recorrência/)
-  assert.match(source, /Filtrar por competência/)
+  assert.match(source, /<MonthNavigator label="Competência das tarefas"/)
   assert.match(source, /Competência do histórico/)
   assert.match(source, /const visibleRows = useMemo/)
   assert.match(source, /visibleRows\.forEach/)
@@ -129,13 +129,9 @@ test('modelos podem definir que suas tarefas usam competência sem fixar um mês
 })
 
 
-test('filtro principal de competencia inicia no mes atual e nao pode ficar vazio', () => {
-  const patch = readFileSync(new URL('../scripts/patch-task-competencia-opcional.mjs', import.meta.url), 'utf8')
-  assert.match(patch, /setCompetenciaFilter.*new Date/)
-  assert.match(patch, /if \(value\) setCompetenciaFilter\(value\)/)
-})
-
-test('tarefas sem competencia continuam visiveis mesmo com mes fixo', () => {
-  const patch = readFileSync(new URL('../scripts/patch-module-views.mjs', import.meta.url), 'utf8')
-  assert.match(patch, /!task\.usaCompetencia \|\| String\(task\.competencia \|\| ''\) === competenciaFilter/)
+test('filtro principal inicia no mês atual e admite todos os meses por escolha explícita', () => {
+  const source=taskSource()
+  assert.match(source,/useMonthView\('tasks-competence',undefined,true\)/)
+  assert.match(source,/<MonthNavigator label="Competência das tarefas"[^>]+allowAll/)
+  assert.match(source,/taskMatchesMonth\(task,competenciaFilter\)/)
 })
