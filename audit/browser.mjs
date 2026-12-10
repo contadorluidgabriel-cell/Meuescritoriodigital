@@ -229,9 +229,16 @@ await check('client center layouts at 320, 768 and 1440 pixels',async()=>{
 await check('client portal cannot prepare account without owner authority',async()=>{
  await openClient()
  const center=cl.getByRole('region',{name:'Central do Cliente'})
- await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
- assert(await center.getByText('Desativado',{exact:true}).count()===1,'portal must be disabled')
+ assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'non-owner portal tab exposed')
  assert(await center.getByRole('button',{name:'Preparar acesso',exact:true}).count()===0,'non-owner cannot configure portal')
+ await closeClient()
+})
+await check('foreign office owner cannot manage the portal',async()=>{
+ await cl.getByRole('button',{name:'portal-foreign',exact:true}).click()
+ assert(await cl.getByRole('button',{name:'Gerenciar acessos',exact:true}).count()===0,'foreign office directory exposed')
+ await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
+ const center=cl.getByRole('region',{name:'Central do Cliente'})
+ assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'foreign office tab exposed')
  await closeClient()
 })
 await check('owner prepares document access, previews filtered finance and revokes',async()=>{
