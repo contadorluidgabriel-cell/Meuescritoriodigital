@@ -213,6 +213,14 @@ await check('client center layouts at 320, 768 and 1440 pixels',async()=>{
  }
  await closeClient()
 })
+await check('client portal tab remains disabled without owner authority',async()=>{
+ await openClient()
+ const center=cl.getByRole('region',{name:'Central do Cliente'})
+ await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
+ assert(await center.getByText('Desativado',{exact:true}).count()===1,'portal must be disabled')
+ assert(await center.getByRole('button',{name:'Salvar configuração em rascunho'}).count()===0,'non-owner cannot configure portal')
+ await closeClient()
+})
 await cl.close()
 
 await p.close();await browser.close()
