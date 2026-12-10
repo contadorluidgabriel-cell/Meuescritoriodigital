@@ -22,7 +22,7 @@ Deno.serve(async (request: Request) => {
 
   const service = createClient(url, secret, { auth: { autoRefreshToken: false, persistSession: false } })
   const { data: auth, error: authError } = await service.auth.getUser(token)
-  if (authError || !auth?.user?.id) return reply({ message: 'Sessão inválida.' }, 401)
+  if (authError || !auth?.user?.id || auth.user.app_metadata?.portal_only === true) return reply({ message: 'Sessão inválida.' }, 401)
 
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return reply({ message: 'Solicitação inválida.' }, 400) }

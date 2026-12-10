@@ -32,7 +32,7 @@ async function authenticatedUser(service: any, req: Request) {
   const token = authorization.replace(/^Bearer\s+/i, '').trim()
   if (!token) return null
   const { data, error } = await service.auth.getUser(token)
-  return error || !data?.user ? null : data.user
+  return error || !data?.user || data.user.app_metadata?.portal_only === true ? null : data.user
 }
 async function requireAdmin(service: any, req: Request, workspaceId: string) {
   const user = await authenticatedUser(service, req)

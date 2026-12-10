@@ -4,7 +4,7 @@ create table public.client_portal_grants (
  id uuid primary key default gen_random_uuid(),
  workspace_id uuid not null references public.office_workspaces(id),
  client_id text not null,
- user_id uuid references auth.users(id),
+ user_id uuid references auth.users(id) on delete restrict,
  email text not null,
  status text not null default 'draft' check (status in ('draft','active','revoked')),
  permissions jsonb not null default '{"finance":false,"services":false,"documents":false,"notices":false}'::jsonb,
@@ -13,7 +13,7 @@ create table public.client_portal_grants (
  unique(workspace_id,client_id),
  check(status <> 'active' or user_id is not null)
 );
-create unique index client_portal_one_active_user on public.client_portal_grants(user_id) where status='active';
+create index client_portal_active_user on public.client_portal_grants(user_id) where status='active';
 create table public.client_portal_publications (
  id uuid primary key default gen_random_uuid(),
  workspace_id uuid not null references public.office_workspaces(id),
