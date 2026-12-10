@@ -17,15 +17,15 @@ const labelValue=(label,value)=>add(el('div',undefined,'detail'),el('span',label
 const agenda=createAgenda({el,add,card,heading,link,example,render:()=>render(false)});
 const bell=document.querySelector('#notification-bell');
 const navLinks=new Map();let financeFilter='all';
-for(const [id,label,short] of tabs){const a=el('a',undefined,'nav-item');a.href='#'+id;a.setAttribute('aria-label',label);if(['company','requests','notices'].includes(id))a.classList.add('desktop-extra');add(a,icon(id),el('span',label,'desktop-label'),el('span',short,'mobile-label'));navLinks.set(id,a);nav.append(a)}
+for(const [id,label,short] of tabs){const a=el('a',undefined,'nav-item');a.href='#'+id;a.setAttribute('aria-label',label);if(['company','requests','notices'].includes(id))a.classList.add('desktop-extra');add(a,icon(id),el('span',label,'desktop-label'),el('span',short,'mobile-label'));navLinks.set(id,a);if(id==='company')nav.append(el('span','RELACIONAMENTO','nav-group-label'));nav.append(a)}
 function service(s){const track=el('div',undefined,'track'),bar=el('i');bar.style.width=Math.max(0,Math.min(100,s.progress))+'%';track.append(bar);track.setAttribute('role','progressbar');track.setAttribute('aria-valuenow',s.progress);track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.setAttribute('aria-label','Progresso do serviço');return card(add(el('div',undefined,'row'),el('span','SERVIÇO EM ANDAMENTO','eyebrow'),el('span',s.status,'status')),el('h2',s.title),el('p',s.description),track,el('small',s.progress+'% concluído','caption'))}
 function shortcut(id,label,desc){const a=el('a',undefined,'shortcut');a.href='#'+id;return add(a,add(el('span',undefined,'shortcut-icon'),icon(id)),add(el('div'),el('strong',label),el('small',desc)),icon('arrow'))}
-function summaryTile(id,label,value,detail){const body=add(el(id?'a':'section',undefined,'summary-tile'),el('span',label,'summary-label'),el('strong',value,'summary-value'),el('small',detail));if(id)body.href='#'+id;return body}
+function summaryTile(id,label,value,detail){const body=add(el(id?'a':'section',undefined,'summary-tile'),add(el('div',undefined,'summary-copy'),el('span',label,'summary-label'),el('small',detail)),el('strong',value,'summary-value'));if(id){body.href='#'+id;body.prepend(add(el('span',undefined,'summary-icon'),icon(id)))}return body}
 function sectionTitle(title,id){const h=el('div',undefined,'section-title');h.append(el('h2',title));if(id)h.append(link('Ver todos',id,'text-link'));return h}
-function render(moveFocus=false){const hash=location.hash.slice(1),tab=tabs.some(t=>t[0]===hash)||['notifications','more'].includes(hash)?hash:'home';if(bell){bell.textContent='Notificações'+(agenda.unread()?' · '+agenda.unread():'');bell.setAttribute('aria-label','Central de notificações'+(agenda.unread()?' · '+agenda.unread()+' não lidas':''));}for(const [id,a] of navLinks){if(id===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}const more=document.querySelector('.more-button');if(more)more.setAttribute('aria-current', ['more','company','requests','notices'].includes(tab)?'page':'false');root.replaceChildren();
-const info=el('div','Ambiente demonstrativo. Os dados são fictícios; login e acesso real ainda não estão disponíveis.','notice');root.append(info);
+function render(moveFocus=false){const hash=location.hash.slice(1),tab=tabs.some(t=>t[0]===hash)||['notifications','more'].includes(hash)?hash:'home';if(bell){bell.replaceChildren(icon('notices'),el('span','Notificações','bell-label'));if(agenda.unread())bell.append(el('span',String(agenda.unread()),'bell-count'));bell.setAttribute('aria-label','Central de notificações'+(agenda.unread()?' · '+agenda.unread()+' não lidas':''));}for(const [id,a] of navLinks){if(id===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}const more=document.querySelector('.more-button');if(more)more.setAttribute('aria-current', ['more','company','requests','notices'].includes(tab)?'page':'false');root.replaceChildren();
+root.dataset.page=tab;const info=add(el('div',undefined,'notice demo-notice'),el('span','Demonstração','demo-indicator'),el('span','Dados fictícios. Acesso real em preparação.'));root.append(info);
 if(tab==='home'){
- root.append(heading('VISÃO GERAL',example.client.name,'Tudo o que você precisa acompanhar no seu escritório contábil.'));
+ const welcome=heading('ÁREA DO CLIENTE',example.client.name,'Acompanhe seus compromissos e serviços contábeis.');welcome.append(el('span',monthLabel(month),'period-label'));root.append(welcome);
  const open=example.finance.filter(c=>c.balance>0),c=open[0],openTotal=open.reduce((a,x)=>a+x.balance,0);
  const hero=add(el('section',undefined,'hero'),add(el('div',undefined,'row'),el('span','HONORÁRIOS EM ABERTO','eyebrow'),icon('finance')),el('strong',money(openTotal),'metric'),el('p',c?'Vencimento: '+formatDate(c.due):'Nenhum honorário em aberto'),link('Consultar financeiro','finance','hero-action'));
  const metrics=add(el('div',undefined,'home-metrics'),summaryTile('services','Serviços em andamento',String(example.services.filter(s=>s.status==='Em andamento').length),'Acompanhar progresso'),summaryTile('requests','Solicitações',String(0),'Nenhuma pendência de exemplo'));
@@ -33,9 +33,9 @@ if(tab==='home'){
  root.append(overview,sectionTitle('Acesso rápido'));
  const grid=el('div',undefined,'shortcuts');grid.append(shortcut('services','Meus serviços','Acompanhe o andamento'),shortcut('documents','Documentos','Guias e arquivos'),shortcut('notices','Comunicados','Avisos do escritório'),shortcut('company','Minha empresa','Dados cadastrais'));
  root.append(grid);
- const servicePanel=add(el('div',undefined,'dashboard-service'),sectionTitle('Serviços em andamento','services'),service(example.services[0]));
+ const servicePanel=add(el('div',undefined,'dashboard-service'),sectionTitle('Serviço em andamento','services'),service(example.services[0]));
  root.append(add(el('div',undefined,'dashboard-bottom'),agenda.preview(),servicePanel));
- const install=add(el('section',undefined,'card install-card'),add(el('div',undefined,'row'),icon('install'),el('h2','Leve o portal no celular')),el('p','Instale o portal na tela inicial para acessar com mais facilidade.'));const b=el('button','Como instalar','action install-button');b.type='button';b.addEventListener('click',()=>window.dispatchEvent(new Event('portal-install-request')));install.append(b);root.append(install)
+ const install=add(el('section',undefined,'install-card'),add(el('div',undefined,'install-copy'),add(el('span',undefined,'install-icon'),icon('install')),add(el('div'),el('h2','Portal no seu celular'),el('p','Adicione o portal à tela inicial.'))));const b=el('button','Como instalar','action install-button');b.type='button';b.addEventListener('click',()=>window.dispatchEvent(new Event('portal-install-request')));install.append(b);root.append(install)
 }
 if(tab==='finance'){
  root.append(heading('HONORÁRIOS','Financeiro','Consulte cobranças, pagamentos e vencimentos.'));
@@ -48,7 +48,7 @@ if(tab==='finance'){
  if(!visible.length)root.append(card(el('p','Nenhuma cobrança neste filtro.')));
  for(const c of visible){
   const status=el('span',c.status,'status '+(c.balance===0?'status-paid':'status-open'));
-  const detail=card(add(el('div',undefined,'row'),el('span','COMPETÊNCIA '+monthLabel(c.competence),'eyebrow'),status),el('h2',c.description),labelValue('Valor total',money(c.total)),labelValue('Valor recebido',money(c.cash)),labelValue('Vencimento',formatDate(c.due)));
+  const detail=card(add(el('div',undefined,'charge-header'),add(el('div'),el('span','COMPETÊNCIA '+monthLabel(c.competence),'eyebrow'),el('h2',c.description)),status),add(el('div',undefined,'charge-data'),labelValue('Valor total',money(c.total)),labelValue('Valor recebido',money(c.cash)),labelValue('Vencimento',formatDate(c.due))));detail.classList.add('charge-card');
   if(c.balance>0)detail.append(add(el('div',undefined,'balance'),el('span','Saldo em aberto'),el('strong',money(c.balance),'metric')));
   const history=el('details',undefined,'payment-details');history.append(el('summary','Histórico de pagamentos'));for(const p of c.payments||[])history.append(labelValue(formatDate(p.date),money(p.amount)));detail.append(history,el('p','Segunda via de fatura indisponível na demonstração.','caption invoice-note'));root.append(detail)
  }
@@ -60,5 +60,5 @@ if(tab==='services'){root.append(heading('MINHA EMPRESA','Meus serviços','Acomp
 if(tab==='documents'){root.append(heading('MINHA EMPRESA','Documentos','Guias e arquivos disponibilizados pelo escritório.'));for(const d of example.documents)root.append(card(add(el('div',undefined,'empty-icon'),icon('documents')),el('h2',d.title),el('p','Nenhum arquivo disponível na demonstração.')))}
 if(tab==='agenda')agenda.agenda(root);if(tab==='notifications')agenda.notifications(root);
 if(tab==='notices'){root.append(heading('MINHA EMPRESA','Comunicados','Informações e orientações do escritório.'));for(const n of example.notices)root.append(card(el('span','COMUNICADO DE EXEMPLO','eyebrow'),el('h2',n.title),el('p',n.body)))}
-root.append(el('p','Portal do Cliente · V15.7 · demonstração','version'));if(moveFocus){root.focus({preventScroll:true});window.scrollTo(0,0)}}
+root.append(el('p','Portal do Cliente · V15.7.1 · demonstração','version'));if(moveFocus){root.focus({preventScroll:true});window.scrollTo(0,0)}}
 window.addEventListener('hashchange',()=>{if(location.hash!=='#app')render(true)});render();
