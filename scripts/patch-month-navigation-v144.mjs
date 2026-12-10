@@ -38,4 +38,12 @@ export function applyMonthNavigationV144(root){
   s=replace(s,'<input type="month" value={historyCompetencia} onChange={event => setHistoryCompetencia(event.target.value)} aria-label="Competência do histórico" title="Filtrar histórico por competência" />','<MonthNavigator label="Competência do histórico" value={historyCompetencia} onChange={setHistoryCompetencia} allowAll/>')
   return s
  })
+ edit(root,'src/components/ObligationsWorkspace.jsx',s=>{
+  s="import MonthNavigator,{useMonthView} from './MonthNavigator.jsx'\nimport {obligationMatchesMonth} from '../lib/monthNavigation.js'\n"+s
+  s=replace(s,"const [tab, setTab] = useState('pending')","const [tab, setTab] = useState('pending')\n  const [openMonth,setOpenMonth]=useMonthView('obligation-due-month','',true),[historyMonth,setHistoryMonth]=useMonthView('obligation-completion-month','',true)")
+  s=replace(s,"const matchingRows = useMemo(() => (office.obligations || []).filter(matchesSearch), [matchesSearch, office.obligations])","const matchingRows = useMemo(() => (office.obligations || []).filter(matchesSearch).filter(item=>obligationMatchesMonth(item,tab==='completed'?historyMonth:openMonth,tab==='completed'?'history':'open')), [matchesSearch, office.obligations,tab,historyMonth,openMonth])")
+  s=replace(s,'<div className="obligation-filters">','<div className="obligation-filters"><MonthNavigator label={tab===\'completed\'?\'Mês da conclusão\':\'Mês do vencimento\'} value={tab===\'completed\'?historyMonth:openMonth} onChange={tab===\'completed\'?setHistoryMonth:setOpenMonth} allowAll/>')
+  s=s.replace("onClick={() => setTab('completed')}><small>Concluídas no mês","onClick={() => {setHistoryMonth(today().slice(0,7));setTab('completed')}}><small>Concluídas no mês")
+  return s
+ })
 }

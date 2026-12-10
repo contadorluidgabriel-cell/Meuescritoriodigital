@@ -1,5 +1,3 @@
-import MonthNavigator,{useMonthView} from './MonthNavigator.jsx'
-import {obligationMatchesMonth} from '../lib/monthNavigation.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { today, uid } from '../lib/storage.js'
 import { obligationProgress, obligationStatuses } from '../lib/obligationUtils.js'
@@ -167,7 +165,6 @@ function ClientDetailsModal({ obligation, clientsById, linkedCompaniesById, part
 
 export default function ObligationsWorkspace({ office, update, sync, onNavigate, initialObligationId = '', initialClientId = '', openObligationRequest = 0, access }) {
   const [tab, setTab] = useState('open')
-  const [openMonth,setOpenMonth]=useMonthView('obligation-due-month','',true),[historyMonth,setHistoryMonth]=useMonthView('obligation-completion-month','',true)
   const [query, setQuery] = useState(''), [category, setCategory] = useState('')
   const [editing, setEditing] = useState(null), [selected, setSelected] = useState(new Set()), [entityQuery, setEntityQuery] = useState(''), [includeAvulsos, setIncludeAvulsos] = useState(false), [quantities, setQuantities] = useState({})
   const [details, setDetails] = useState(null)
@@ -197,8 +194,8 @@ export default function ObligationsWorkspace({ office, update, sync, onNavigate,
     return (!query || normalize(`${obligation.nome} ${obligation.tipo} ${obligation.baseNome} ${obligation.competencia} ${linkedText}`).includes(normalize(query))) && (!category || obligation.categoria === category)
   }, [category, clientsById, linkedCompaniesById, query])
 
-  const openRows = useMemo(() => (office.obligations || []).filter(item => !obligationIsComplete(item) && matchesSearch(item) && obligationMatchesMonth(item,openMonth,'open')), [matchesSearch, office.obligations,openMonth])
-  const historyRows = useMemo(() => (office.obligations || []).filter(item => obligationIsComplete(item) && matchesSearch(item) && obligationMatchesMonth(item,historyMonth,'history')), [matchesSearch, office.obligations,historyMonth])
+  const openRows = useMemo(() => (office.obligations || []).filter(item => !obligationIsComplete(item) && matchesSearch(item)), [matchesSearch, office.obligations])
+  const historyRows = useMemo(() => (office.obligations || []).filter(item => obligationIsComplete(item) && matchesSearch(item)), [matchesSearch, office.obligations])
   const rows = tab === 'history' ? historyRows : openRows
 
   const summary = useMemo(() => {
@@ -361,13 +358,13 @@ export default function ObligationsWorkspace({ office, update, sync, onNavigate,
       <button type="button" className={tab === 'open' ? 'active' : ''} onClick={() => setTab('open')}><small>Em aberto</small><strong>{summary.open}</strong><span>Exigem acompanhamento</span></button>
       <div><small>Vencem hoje</small><strong>{summary.dueToday}</strong><span>Prazo no dia</span></div>
       <div className={summary.overdue ? 'danger' : ''}><small>Atrasadas</small><strong>{summary.overdue}</strong><span>Prazo ultrapassado</span></div>
-      <button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => {setHistoryMonth(today().slice(0,7));setTab('history')}}><small>Concluídas no mês</small><strong>{summary.completedMonth}</strong><span>Abrir histórico</span></button>
+      <button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}><small>Concluídas no mês</small><strong>{summary.completedMonth}</strong><span>Abrir histórico</span></button>
     </section>
 
     {tab === 'open' ? <ObligationDeadlinesBoard office={office} onNavigate={onNavigate} onOpenObligation={(obligationId, clientId) => { const obligation = (office.obligations || []).find(item => String(item.id) === String(obligationId)); if (obligation) openDetails(obligation, clientId) }} /> : null}
 
     <section className="obligations-card obligation-v2-card">
-      <div className="obligation-v2-toolbar"><div className="obligation-v2-tabs"><button type="button" className={tab === 'open' ? 'active' : ''} onClick={() => setTab('open')}>Em aberto <span>{(office.obligations || []).filter(item => !obligationIsComplete(item)).length}</span></button><button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>Histórico <span>{(office.obligations || []).filter(obligationIsComplete).length}</span></button></div><div className="obligation-filters"><MonthNavigator label={tab==='history'?'Mês da conclusão':'Mês do vencimento'} value={tab==='history'?historyMonth:openMonth} onChange={tab==='history'?setHistoryMonth:setOpenMonth} allowAll/><input value={query} onChange={event => setQuery(event.target.value)} placeholder={tab === 'history' ? 'Buscar por obrigação, competência, cliente ou CNPJ' : 'Buscar obrigação, cliente ou CNPJ'} /><select value={category} onChange={event => setCategory(event.target.value)}><option value="">Todos os departamentos</option>{filterCategories.map(name => <option key={name}>{name}</option>)}</select></div></div>
+      <div className="obligation-v2-toolbar"><div className="obligation-v2-tabs"><button type="button" className={tab === 'open' ? 'active' : ''} onClick={() => setTab('open')}>Em aberto <span>{(office.obligations || []).filter(item => !obligationIsComplete(item)).length}</span></button><button type="button" className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>Histórico <span>{(office.obligations || []).filter(obligationIsComplete).length}</span></button></div><div className="obligation-filters"><input value={query} onChange={event => setQuery(event.target.value)} placeholder={tab === 'history' ? 'Buscar por obrigação, competência, cliente ou CNPJ' : 'Buscar obrigação, cliente ou CNPJ'} /><select value={category} onChange={event => setCategory(event.target.value)}><option value="">Todos os departamentos</option>{filterCategories.map(name => <option key={name}>{name}</option>)}</select></div></div>
       <div className="obligation-table obligation-v2-table"><div className="obligation-row obligation-head"><span>Obrigação</span><span>Departamento</span><span>Empresas</span><span>Progresso</span><span>Vencimento</span><span>Situação</span><span /></div>{rows.map(obligation => {
         const progress = obligationProgress(obligation)
         const complete = obligationIsComplete(obligation)
