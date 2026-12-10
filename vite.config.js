@@ -1,3 +1,4 @@
+import {applyClientCenterV1471} from './scripts/patch-client-center-v1471.mjs'
 import {applyClientV147} from './scripts/patch-client-v147.mjs'
 import {applyProcessV1462} from './scripts/patch-process-v1462.mjs'
 import {applyProcessV146} from './scripts/patch-process-v146.mjs'
@@ -163,6 +164,7 @@ applyObligationV145(root)
 applyProcessV146(root)
 applyProcessV1462(root)
 applyClientV147(root)
+applyClientCenterV1471(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

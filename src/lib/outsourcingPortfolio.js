@@ -1,3 +1,4 @@
+import {obligationLinkEntityType} from './entityUtils.js'
 import { obligationQuantitySummary } from './obligationQuantity.js'
 
 const normalize = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
@@ -5,13 +6,14 @@ const settled = status => ['concluida', 'nao se aplica'].includes(normalize(stat
 
 export function outsourcingPortfolio(office = {}, clientId = '') {
   const ownerId = String(clientId || '')
+  const directById=new Map((office.clients||[]).map(c=>[String(c.id),c])),linkedById=new Map((office.linkedCompanies||[]).map(c=>[String(c.id),c]))
   const companies = (office.linkedCompanies || []).filter(company => String(company.clientId || '') === ownerId && company.status !== 'Inativo')
   const companyIds = new Set(companies.map(company => String(company.id)))
   const companyById = new Map(companies.map(company => [String(company.id), company]))
   const rows = []
 
   ;(office.obligations || []).forEach(obligation => {
-    const links = (obligation.clientes || []).filter(link => companyIds.has(String(link.clienteId || '')))
+    const links = (obligation.clientes || []).filter(link => companyIds.has(String(link.clienteId || '')) && obligationLinkEntityType(link,directById,linkedById)==='linkedCompany')
     if (!links.length) return
     links.forEach(link => {
       const totalPeople = Math.max(0, Math.trunc(Number(link.quantidadePessoas) || 0))
