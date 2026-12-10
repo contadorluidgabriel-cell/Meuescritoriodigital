@@ -8,12 +8,29 @@ import {eligibleSources, permissionsFor, project, requestCategories, rows, text}
 
 export const bucket = 'portal-v16-homologacao'
 export const cookie = '__Host-med_portal'
+export const pdfMaxBytes = 5 * 1024 * 1024
 export const ttl = 4 * 60 * 60
 const token = () => randomBytes(32).toString('base64url')
 const hash = value => createHash('sha256').update(value).digest('hex')
 const isToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
 const isPdfName = value => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,110}\.pdf$/i.test(value || '')
 const isUuid = value => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
+const documentLimit = 100
+const filePrefix = (id) => {
+  if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) throw bad('Cadastro indisponível para arquivos.')
+  return office+'/'+id
+}
+function pdfName(filename,bytes) {
+  if (!/^[^/\\\p{Cc}]{1,160}\.pdf$/iu.test(filename) || !Buffer.isBuffer(bytes) || bytes.length > pdfMaxBytes ||
+      !/^%PDF-(?:1\.[0-7]|2\.0)\r?\n/.test(bytes.subarray(0,16).toString('latin1')) ||
+      !/%%EOF[\t\r\n ]*$/.test(bytes.subarray(-1024).toString('latin1'))) {
+    throw bad('Selecione um PDF válido de até 5 MB.')
+  }
+  const label=filename.slice(0,-4).normalize('NFD').replace(/\p{M}/gu,'')
+    .replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,42)
+  return hash(bytes)+'-'+label+'.pdf'
+}
+const pdfLabel = name => name.replace(/^[a-f0-9]{64}-/,'')
 const tbl = name => 'med_security.portal_v16_' + name
 
 export class PortalError extends Error {
@@ -105,11 +122,12 @@ export function createBackend(config) {
         const publications = current ? await listPublications(db,id) : []
         const requests = current ? await listRequests(db,id) : []
         const sources = data ? eligibleSources(data.payload,id) : {services:[],agenda:[]}
-        const documents = data ? await service.storage.from(bucket).list(office+'/'+id,{limit:100}) : null
+        const documents = data && /^[a-zA-Z0-9_-]{1,200}$/.test(id)
+          ? await service.storage.from(bucket).list(filePrefix(id),{limit:documentLimit}) : null
         return {eligible:!!data, state:current?.state || 'none', permissions:permissionsFor(current?.permissions),
           publications, requests, sources:{services:sources.services.map(s=>({id:String(s.id),label:text(s.tipo || s.titulo)||'Serviço'})),
             agenda:sources.agenda.map(s=>({id:s.id,label:s.internalLabel})),
-            documents:rows(documents?.data).filter(d=>d.id).map(d=>({id:d.name,label:d.name}))}}
+            documents:rows(documents?.data).filter(d=>d.id).map(d=>({id:d.name,label:pdfLabel(d.name)}))}}
       }
       if (op==='revoke') {
         if (!current) throw denied()
@@ -149,7 +167,7 @@ export function createBackend(config) {
         let sourceId = source
         if (kind==='documents') {
           if (!isPdfName(source)) throw bad('Selecione um PDF deste cliente.')
-          const listed = await service.storage.from(bucket).list(office+'/'+id,{search:source,limit:100})
+          const listed = await service.storage.from(bucket).list(filePrefix(id),{search:source,limit:documentLimit})
           if (listed.error || !listed.data.some(file=>file.id && file.name===source)) throw denied()
         } else if (kind==='notices') {
           sourceId = crypto.randomUUID()
@@ -168,6 +186,28 @@ export function createBackend(config) {
     })
   }
 
+  function uploadDocument(bearer,id,filename,readPdf) {
+    const prefix=filePrefix(id)
+    return transact(async db => {
+      await lock(db,id)
+      const owner=await assertOwner(db,bearer)
+      const current=await account(db,id)
+      const data=await workspaceData(db,id)
+      if (!current || current.state==='revoked' || !data || data.document!==current.document_key) throw denied()
+      const bytes=await readPdf()
+      const name=pdfName(filename,bytes)
+      const files=service.storage.from(bucket)
+      const result=await files.list(prefix,{limit:documentLimit})
+      if (result.error) throw new PortalError(503,'Arquivos temporariamente indisponíveis.')
+      if (!result.data.some(file=>file.id && file.name===name)) {
+        if (result.data.length>=documentLimit) throw bad('Este cadastro atingiu o limite de arquivos na homologação.')
+        const uploaded=await files.upload(prefix+'/'+name,bytes,{contentType:'application/pdf',upsert:false})
+        if (uploaded.error) throw new PortalError(503,'Não foi possível guardar o arquivo.')
+      }
+      await audit(db,id,owner.id,'document-upload')
+      return {source:name}
+    })
+  }
   const listPublications = (db,id) => db.query('select id,kind,source_id,title,body from '+tbl('publications')+
     ' where workspace_id=$1 and client_id=$2 order by title,id limit 250',[office,id]).then(r=>r.rows)
   const listRequests = (db,id) => db.query('select id,category,title,body,status,created_at from '+tbl('requests')+
@@ -270,8 +310,8 @@ export function createBackend(config) {
         const pub=await first(db,'select source_id from '+tbl('publications')+
           " where workspace_id=$1 and client_id=$2 and id=$3 and kind='documents'",[office,id,body.id])
         if (!isPdfName(pub?.source_id)) throw denied()
-        const result=await service.storage.from(bucket).download(office+'/'+id+'/'+pub.source_id)
-        if (result.error || result.data.size>5*1024*1024) throw denied()
+        const result=await service.storage.from(bucket).download(filePrefix(id)+'/'+pub.source_id)
+        if (result.error || result.data.size>pdfMaxBytes) throw denied()
         return Buffer.from(await result.data.arrayBuffer())
       }
       throw denied()
@@ -288,5 +328,5 @@ export function createBackend(config) {
     })
   }
 
-  return {admin,authenticate,client,logout,owner:bearer=>transact(db=>assertOwner(db,bearer)).then(user=>({id:user.id})),close:()=>pool.end()}
+  return {admin,uploadDocument,authenticate,client,logout,owner:bearer=>transact(db=>assertOwner(db,bearer)).then(user=>({id:user.id})),close:()=>pool.end()}
 }

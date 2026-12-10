@@ -80,7 +80,7 @@ try {
     alter table med_security.platform_pauses enable row level security;
     create table public.crm_members(user_id uuid references auth.users(id));
     alter table public.crm_members enable row level security;`)
-  for (const path of ['portal/security-v155-foundation.sql','portal/security-v156-exclusive.sql','portal/security-v1561-owner.sql','homologacao/schema.sql']) {
+  for (const path of ['portal/security-v155-foundation.sql','portal/security-v156-exclusive.sql','portal/security-v1561-owner.sql','homologacao/schema.sql','homologacao/document-upload.sql']) {
     await db.query(assets(path))
   }
   // Dedicated localhost-only role. Internal Auth columns are read for live session checks.

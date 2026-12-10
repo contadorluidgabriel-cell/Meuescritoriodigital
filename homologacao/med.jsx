@@ -20,6 +20,16 @@ async function admin(user,clientId,operation,extra) {
   return data
 }
 
+async function uploadDocument(session,clientId,file) {
+  const params=new URLSearchParams({clientId})
+  const response=await fetch('/api/portal/document-upload?'+params,{method:'POST',headers:{
+    'Content-Type':'application/pdf','X-Document-Name':encodeURIComponent(file.name),Authorization:'Bearer '+session.access_token,
+  },body:file})
+  const data=await response.json()
+  if (!response.ok) throw Error(data.error)
+  return data
+}
+
 function Management({client,session}) {
   const [data,setData]=useState(null)
   const [permissions,setPermissions]=useState({})
@@ -47,6 +57,26 @@ function Management({client,session}) {
     } catch(e) {setStatus(e.message)}
     finally {setBusy(false)}
   }
+  async function upload(event) {
+    event.preventDefault()
+    if (busy) return
+    const form=event.currentTarget
+    const file=new FormData(form).get('document')
+    if (!file?.size) return
+    setBusy(true)
+    setStatus('')
+    setClaim('')
+    try {
+      const result=await uploadDocument(session,client.id,file)
+      await load()
+      setKind('documents')
+      setSource(result.source)
+      form.reset()
+      setStatus('Arquivo guardado. Revise o título e publique para compartilhar com o cliente.')
+    } catch (error) {setStatus(error.message)}
+    finally {setBusy(false)}
+  }
+
   const canManage=data?.eligible && ['active','pending'].includes(data.state)
   return <section className="cc-panel med-portal-owner">
     <header><h2>Portal do Cliente</h2><span className="cc-tag">{states[data?.state] || 'Consultando vínculo'}</span></header>
@@ -68,6 +98,11 @@ function Management({client,session}) {
       <button onClick={()=>setClaim('')}>Ocultar código</button></div>}
     {canManage && <section>
       <h3>Publicações</h3>
+      <form onSubmit={upload}>
+        <label className="field"><span>Adicionar PDF privado (até 5 MB)</span>
+          <input name="document" type="file" accept=".pdf,application/pdf" required disabled={busy}/></label>
+        <button type="submit" disabled={busy}>Guardar PDF</button>
+      </form>
       <form onSubmit={event=>{
         event.preventDefault()
         const fields=new FormData(event.currentTarget)

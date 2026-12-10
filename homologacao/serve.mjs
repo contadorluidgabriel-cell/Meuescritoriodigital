@@ -2,7 +2,7 @@ import {createServer as createHttpServer} from 'node:http'
 import {createServer as createViteServer} from 'vite'
 import react from '@vitejs/plugin-react'
 import {readConfig} from './config.mjs'
-import {cookie,createBackend,PortalError,ttl} from './backend.mjs'
+import {cookie,createBackend,pdfMaxBytes,PortalError,ttl} from './backend.mjs'
 
 const config=readConfig()
 const backend=createBackend(config)
@@ -11,17 +11,22 @@ const prefix='/api/portal/'
 const origin=new URL(config.origin)
 const session=req=>req.headers.cookie?.split(';').map(p=>p.trim()).find(p=>p.startsWith(cookie+'='))?.slice(cookie.length+1)
 const setCookie=(res,value,maxAge)=>res.setHeader('Set-Cookie',cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+maxAge)
-async function readJson(req) {
-  if (req.headers['content-type']?.split(';')[0]!=='application/json') throw new PortalError(415,'Formato inválido.')
+async function readBody(req,mime,max) {
+  if (req.headers['content-type']?.split(';')[0]!==mime) throw new PortalError(415,'Formato inválido.')
+  if (Number(req.headers['content-length'])>max) throw new PortalError(413,'Conteúdo acima do limite.')
   const chunks=[]
   let size=0
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({destroyOnReturn:false})) {
     size+=chunk.length
-    if (size>16384) throw new PortalError(413,'Conteúdo acima do limite.')
+    if (size>max) throw new PortalError(413,'Conteúdo acima do limite.')
     chunks.push(chunk)
   }
+  return Buffer.concat(chunks)
+}
+async function readJson(req) {
+  const bytes=await readBody(req,'application/json',16384)
   let value
-  try { value=JSON.parse(Buffer.concat(chunks).toString()) } catch { throw new PortalError(400,'Formato inválido.') }
+  try { value=JSON.parse(bytes.toString()) } catch { throw new PortalError(400,'Formato inválido.') }
   if (!value || Array.isArray(value) || typeof value!=='object') throw new PortalError(400,'Formato inválido.')
   return value
 }
@@ -74,8 +79,17 @@ const server=createHttpServer(async(req,res)=>{
       res.end(await upstream.text())
       return
     }
-    const body=await readJson(req)
     const bearer=req.headers.authorization?.match(/^Bearer ([\w.-]+)$/)?.[1]
+    if (route==='document-upload') {
+      const args=new URL(req.url,origin).searchParams
+      let filename
+      try {filename=decodeURIComponent(req.headers['x-document-name'] || '')}
+      catch {throw new PortalError(400,'Nome de arquivo inválido.')}
+      send(res,await backend.uploadDocument(bearer,args.get('clientId') || '',filename,
+        ()=>readBody(req,'application/pdf',pdfMaxBytes)))
+      return
+    }
+    const body=await readJson(req)
     if (route==='owner') {
       send(res,await backend.owner(bearer))
     } else if (route==='admin') {

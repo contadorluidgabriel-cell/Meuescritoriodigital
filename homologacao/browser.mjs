@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 import pg from 'pg'
 import {readConfig} from './config.mjs'
+import {authClient,bucket} from './backend.mjs'
+import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
+import {randomUUID} from 'node:crypto'
 
 const config=readConfig()
 const db=new pg.Client({connectionString:config.db})
@@ -54,6 +57,7 @@ try {
   const requests=med.getByRole('checkbox',{name:'Solicitações',exact:true})
   await finance.check()
   await requests.check()
+  await med.getByRole('checkbox',{name:'Documentos',exact:true}).check()
   await issue.click()
   const code=med.getByLabel('Código de uso único · válido por 30 minutos',{exact:true})
   await code.waitFor(wait({}))
@@ -69,6 +73,32 @@ try {
     await portal.setViewportSize({width,height:844})
     assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
+  const pdf=await authClient(config,config.service).storage.from(bucket).download(office+'/cliente-a/comprovante.pdf')
+  assert.ok(pdf.data)
+  const unique=randomUUID().slice(0,8)
+  const title='Comprovante navegador '+unique
+  await med.getByLabel('Adicionar PDF privado (até 5 MB)').setInputFiles({
+    name:'Comprovante '+unique+'.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.data.arrayBuffer()),
+  })
+  await click(med,'Guardar PDF')
+  await notice(med,'Arquivo guardado. Revise o título e publique para compartilhar com o cliente.')
+  await click(portal,'Documentos')
+  assert.equal(await portal.getByRole('heading',{name:title,exact:true}).count(),0)
+  await fills(med,[['Título para o cliente',title]])
+  await click(med,'Publicar')
+  await notice(med,'Alteração registrada.')
+  await portal.reload()
+  await click(portal,'Documentos')
+  const download=portal.waitForEvent('download')
+  await click(portal,'Baixar '+title)
+  assert.equal((await download).suggestedFilename(),'documento.pdf')
+  const newPublication=med.getByRole('listitem').filter({hasText:title})
+  await newPublication.getByRole('button',{name:'Retirar publicação'}).click()
+  await notice(med,'Alteração registrada.')
+  await portal.reload()
+  await click(portal,'Documentos')
+  await portal.getByRole('heading',{name:'Documentos',exact:true}).waitFor(wait({}))
+  assert.equal(await portal.getByRole('heading',{name:title,exact:true}).count(),0)
   await click(portal,'Solicitações')
   await fills(portal,[['Assunto','Navegador homologação'],['Mensagem','Solicitação sintética do teste de navegador.']])
   await click(portal,'Enviar solicitação')

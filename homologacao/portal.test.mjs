@@ -99,6 +99,40 @@ test('Supabase real em homologação: administração, ciclo de acesso, seis mó
     const publicUrl=authClient(config).storage.from(bucket).getPublicUrl(office+'/cliente-a/comprovante.pdf').data.publicUrl
     assert.ok(!(await fetch(publicUrl)).ok)
   })
+  await t.test('upload privado, autorização e publicação em etapas distintas',async()=>{
+    const storage=authClient(config,config.service).storage.from(bucket)
+    const downloaded=await storage.download(office+'/cliente-a/comprovante.pdf')
+    assert.ok(downloaded.data)
+    const pdf=Buffer.from(await downloaded.data.arrayBuffer())
+    const item='Certidão sintética '+randomUUID().slice(0,8)+'.pdf'
+    const upload=async(bytes,identity=owner,type='application/pdf',name=item)=>{
+      const response=await fetch(config.origin+'/api/portal/document-upload?clientId=cliente-a',{method:'POST',headers:{
+        Origin:config.origin,Authorization:'Bearer '+identity.access_token,'X-Document-Name':encodeURIComponent(name),'Content-Type':type,
+      },body:bytes})
+      return {status:response.status,data:await response.json()}
+    }
+    assert.equal((await upload(pdf,other)).status,403)
+    assert.equal((await upload(pdf,collaborator)).status,403)
+    assert.equal((await upload(pdf,owner,'text/plain')).status,415)
+    assert.equal((await upload(Buffer.from('arquivo não PDF'))).status,400)
+    assert.equal((await upload(Buffer.alloc(5*1024*1024+1))).status,413)
+    assert.equal((await upload(pdf,owner,'application/pdf','../documento.pdf')).status,400)
+    const saved=await upload(pdf)
+    assert.equal(saved.status,200,JSON.stringify(saved.data))
+    const source=saved.data.source
+    assert.equal((await upload(pdf)).data.source,source)
+    assert.equal((await adm('status')).val.sources.documents.filter(d=>d.id===source).length,1)
+    assert.ok(!(await call('overview',{session:a})).val.documents.some(d=>d.title==='PDF novo Alfa'))
+    assert.equal((await adm('publish','cliente-b',{kind:'documents',source,title:'PDF de outro cliente'})).status,403)
+    assert.ok(!(await fetch(storage.getPublicUrl(office+'/cliente-a/'+source).data.publicUrl)).ok)
+    assert.equal((await adm('publish','cliente-a',{kind:'documents',source,title:'PDF novo Alfa'})).status,200)
+    const doc=(await call('overview',{session:a})).val.documents.find(d=>d.title==='PDF novo Alfa')
+    assert.ok(doc)
+    assert.equal((await call('document',{body:{id:doc.id},session:b})).status,403)
+    assert.deepEqual((await call('document',{body:{id:doc.id},session:a})).val,pdf)
+    assert.equal((await adm('unpublish','cliente-a',{id:doc.id})).status,200)
+    assert.equal((await call('document',{body:{id:doc.id},session:a})).status,403)
+  })
   await t.test('solicitação idempotente, retorno administrativo e permissão em tempo real',async()=>{
     const body={id:randomUUID(),category:'Alteração cadastral',title:'Pedido de homologação',body:'Mensagem sintética'}
     assert.equal((await call('request',{session:b,body})).status,403)
