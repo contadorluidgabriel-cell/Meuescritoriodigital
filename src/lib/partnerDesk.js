@@ -27,7 +27,7 @@ export function partnerDesk(office={},partnerId='',day=''){
         if(bank)history.push({...row,id:'legacy:'+key,legacy:true,joint:a.receiver==='Escritorio'&&parties.length>1,data:bank.data,contaId:bank.contaId,valor:p.contract})
         else review.push({...row,valor:p.contract,reason:'Acerto antigo sem confirmação de caixa'})
       }
-      if(sharedChargeError(n,client)&&summary.receivedCash>0&&!hasPostedSettlement(charge))review.push({...row,valor:p.contract,reason:'Divisão precisa ser conferida'})
+      if((charge.cancelamentoDivisaoConferir||sharedChargeError(n,client))&&summary.receivedCash>0&&!hasPostedSettlement(charge))review.push({...row,valor:p.contract,reason:'Divisão precisa ser conferida'})
     }
     for(const r of individualSettlements(charge)){
       if(partnerId&&String(r.parceiroId)!==String(partnerId))continue

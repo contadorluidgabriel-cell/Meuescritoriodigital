@@ -156,7 +156,7 @@ export function obligationProductivity(obligation = {}, day = today()) {
   const dailyGoalToday = active.reduce((sum, row) => sum + row.dailyGoal, 0)
   const goalBelowRequired = active.some(row => row.goalBelowRequired)
   const nextRequiredPerDay = requiredToday
-  const remainingToday = requiredToday
+  const remainingToday = active.reduce((sum, row) => sum + row.remainingToday, 0)
   const dueDays = active.map(row => row.due).filter(Boolean)
   const sameDue = dueDays.length > 0 && new Set(dueDays).size === 1
   const daysRemaining = sameDue ? active[0]?.daysRemaining || 0 : null

@@ -13,7 +13,7 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
 
   const existing = new Set(
     finance
-      .filter(charge => charge?.origem === 'recorrente' && charge?.competencia === competence)
+      .filter(charge => (charge?.origem === 'recorrente' || charge?.origem === 'recorrencia_financeira' && charge?.categoriaId === 'rec-honorarios') && charge?.competencia === competence)
       .map(charge => String(charge?.clienteId || '')),
   )
 
@@ -24,6 +24,8 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
       return id
         && client?.status !== 'Inativo'
         && client?.relacionamento === 'Recorrente'
+        && (!client.dataEntrada || String(client.dataEntrada).slice(0,7)<=competence)
+        && (!client.dataSaida || String(client.dataSaida).slice(0,7)>=competence)
         && monthlyValue > 0
         && (!clientId || id === String(clientId))
         && !existing.has(id)

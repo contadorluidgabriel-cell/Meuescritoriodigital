@@ -77,6 +77,21 @@ function partnerShare(charge = {}, client = {}, partnerId = '') {
 function sanitizePartnerFinance(charge = {}, client = {}, partnerId = '') {
   const summary = paymentSummary(charge)
   const share = partnerShare(charge, client, partnerId)
+  const cents=v=>Math.round(Math.max(0,Number(v)||0)*100)
+  const original=charge.cancelamentoDivisaoOriginal||charge
+  const principal=cents(original.valor||charge.valor)
+  const cash=Math.min(principal,cents(summary.received))
+  const receiver=charge.compartilhadoRecebedor||client.compartilhadoRecebedor||'Escritorio'
+  const parts=Array.isArray(original.compartilhadoPartesParceiros)&&original.compartilhadoPartesParceiros.length?original.compartilhadoPartesParceiros:client.compartilhadoPartesParceiros||[]
+  const mine=cents(original.compartilhadoMinhaParte??client.compartilhadoMinhaParte)
+  let previous=mine,entitled=0
+  for(const part of parts){const next=previous+cents(part.valor);if(String(part.parceiroId)===String(partnerId))entitled=principal?Math.round(cash*next/principal)-Math.round(cash*previous/principal):0;previous=next}
+  if(!parts.some(p=>String(p.parceiroId)===String(partnerId)))entitled=principal?Math.round(cash*cents(share)/principal):0
+  const target=String(partnerId)
+  const direction=receiver==='Escritorio'?'aPagar':receiver==='partner:'+target?'aReceber':''
+  const due=direction==='aPagar'?entitled:direction==='aReceber'&&principal?Math.round(cash*mine/principal):0
+  const individual=Array.isArray(charge.compartilhadoAcertos)
+  const recorded=individual?charge.compartilhadoAcertos.filter(r=>!r.voidedAt&&String(r.parceiroId)===target&&r.tipo===direction).reduce((n,r)=>n+cents(r.valor),0):charge.compartilhadoAcertoStatus==='Liquidado'&&direction?due:0
   const result = {
     id: charge.id,
     clienteId: charge.clienteId,
@@ -94,7 +109,8 @@ function sanitizePartnerFinance(charge = {}, client = {}, partnerId = '') {
     compartilhadoPartesParceiros: [{ parceiroId: String(partnerId || ''), valor: share }],
     compartilhadoParceiroParte: share,
     compartilhadoRecebedor: charge.compartilhadoRecebedor || client.compartilhadoRecebedor || 'Escritorio',
-    compartilhadoAcertoStatus: charge.compartilhadoAcertoStatus || 'Pendente',
+    compartilhadoAcertoStatus: direction && recorded>=due && summary.balance<=0.009 ? 'Liquidado' : 'Pendente',
+    parceriaResumo:{recebidoProporcional:entitled/100,repasseRealizado:recorded/100,repassePendente:Math.max(0,due-recorded)/100,direcao:direction},
     compartilhadoAcertoEm: charge.compartilhadoAcertoEm || '',
     compartilhadoObservacao: charge.compartilhadoObservacao || '',
     pagamentos: summary.received > 0 ? [{ data: charge.recebidoEm || '', valorRecebido: summary.received }] : [],

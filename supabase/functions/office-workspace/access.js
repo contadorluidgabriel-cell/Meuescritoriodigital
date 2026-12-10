@@ -1,3 +1,4 @@
+import { reconcileGuardedPatch } from './syncConflict.js'
 import * as legacy from './accessFinanceV2.js'
 import {
   applyInternalV2Patch,
@@ -38,6 +39,7 @@ export function filterPayloadForMembership(payload = {}, membership = {}) {
 }
 
 export function applyOfficePatch(fullPayload = {}, patch = {}, membership = {}) {
+  patch=reconcileGuardedPatch(filterPayloadForMembership(fullPayload,membership),patch)
   if (isOwnerMembership(membership)) return legacy.applyOfficePatch(fullPayload, patch, membership)
   if (isInternalV2Membership(membership)) return applyInternalV2Patch(fullPayload, patch, membership)
   return legacy.applyOfficePatch(fullPayload, patch, membership)

@@ -86,7 +86,7 @@ function recurringOccurrenceExists(tasks = [], source = {}, due = '', competenci
     if (String(item.prazo || '') !== String(due || '')) return false
     if (normalizeRecurrence(item.recorrencia) !== normalizeRecurrence(source.recorrencia)) return false
     const itemSeries = String(item.serieRecorrenciaId || '')
-    if (sourceSeries && itemSeries && itemSeries === sourceSeries) return true
+    if (sourceSeries && itemSeries) return itemSeries === sourceSeries
     return String(item.clientId || '') === String(source.clientId || '')
       && String(item.titulo || '') === String(source.titulo || '')
       && (!source.usaCompetencia || (Boolean(item.usaCompetencia) && String(item.competencia || '') === String(competencia || '')))
@@ -104,7 +104,7 @@ function recurrenceCutoff(recurrence, day = today()) {
 }
 
 function recurringClientIsActive(task, clients = []) {
-  if (!task.clientId || !Array.isArray(clients) || !clients.length) return true
+  if (!task.clientId || !Array.isArray(clients)) return true
   const client = clients.find(item => String(item.id) === String(task.clientId))
   return Boolean(client && client.status !== 'Inativo')
 }

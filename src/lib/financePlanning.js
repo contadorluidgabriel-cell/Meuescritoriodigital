@@ -86,9 +86,12 @@ export function planningMonth(office={},month,day,projectedBalances=null) {
     add(planned,details,row.tipo==='entrada'?typeOfIncome(row):typeOfExpense(row),row.descricao||'Movimentação avulsa',positive(row.valor),row.realizado===false?'Previsão avulsa':'Movimentação avulsa')
   }
   let partnerHeld=0,partnerPaid=0,bankNet=0,unassigned=0
-  for(const row of cashMovements(office)){
-    if(row.realizado===false||row.transfer||!row.data||row.data>day||row.data.slice(0,7)!==month)continue
+  const cashByCharge=new Map()
+  for(const row of cashMovements(office).sort((a,b)=>String(a.data).localeCompare(String(b.data))||String(a.id).localeCompare(String(b.id)))){
+    if(row.realizado===false||row.transfer||!row.data||row.data>day)continue
     const amount=positive(row.valor)
+    const inMonth=row.data.slice(0,7)===month
+    if(!inMonth){if(row.sourceType==='receivable'&&row.tipo==='entrada')cashByCharge.set(String(row.sourceId),(cashByCharge.get(String(row.sourceId))||0)+amount);continue}
     bankNet+=row.tipo==='entrada'?amount:-amount
     if(!row.contaId)unassigned+=amount
     const charge=charges.get(String(row.sourceId))
@@ -101,8 +104,8 @@ export function planningMonth(office={},month,day,projectedBalances=null) {
     if(row.tipo==='entrada'){
       let own=amount
       if(row.sourceType==='receivable'&&charge){
-        const a=partnerAllocation(charge,client)
-        if(a.shared&&a.receiver==='Escritorio'&&a.total>0){own=Math.round(amount*a.mine/a.total);partnerHeld+=amount-own}
+        const a=partnerAllocation(charge,client,true)
+        if(a.shared&&a.receiver==='Escritorio'&&a.total>0){const prior=cashByCharge.get(String(row.sourceId))||0;own=Math.round((prior+amount)*a.mine/a.total)-Math.round(prior*a.mine/a.total);partnerHeld+=amount-own;cashByCharge.set(String(row.sourceId),prior+amount)}
       }
       actual[typeOfIncome(charge||row,client)]+=own
     }else actual[typeOfExpense(row)]+=amount

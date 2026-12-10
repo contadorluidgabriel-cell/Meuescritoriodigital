@@ -1,3 +1,5 @@
+import { applySyncRecoveryV143 } from './scripts/patch-sync-recovery-v143.mjs'
+import { applyConsolidationV143 } from './scripts/patch-consolidation-v143.mjs'
 import { applyPartnerDeskGuards } from './scripts/patch-partner-desk-guards.mjs'
 import { applyFinanceRoutineFixV1411 } from './scripts/patch-finance-routine-fix-v1411.mjs'
 import { applyFinanceCustomizationV141 } from './scripts/patch-finance-customization-v141.mjs'
@@ -149,6 +151,8 @@ applyExpeditionV1312(root)
 applyFinanceCustomizationV141(root)
 applyFinanceRoutineFixV1411(root)
 applyPartnerDeskGuards(root)
+applyConsolidationV143(root)
+applySyncRecoveryV143(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

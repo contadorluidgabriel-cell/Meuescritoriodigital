@@ -6,10 +6,11 @@ const money = value => cents(value) / 100
 const received = status => String(status || '').toLowerCase() === 'recebido'
 const canceled = status => String(status || '').toLowerCase() === 'cancelado'
 
-export function partnerAllocation(charge = {}, client = {}) {
+export function partnerAllocation(charge = {}, client = {}, historical = false) {
   const shared = Boolean(charge.compartilhado || (charge.origem === 'recorrente' && client?.perfilAtendimento === 'Compartilhado'))
   if (!shared) return { shared: false, total: money(charge.valor), mine: money(charge.valor), partnerTotal: 0, receiver: 'Escritorio' }
-  const normalized = normalizeSharedCharge(charge, client)
+  const source=historical&&charge.cancelamentoDivisaoOriginal?{...charge,...charge.cancelamentoDivisaoOriginal}:charge
+  const normalized = normalizeSharedCharge(source, client)
   const split = sharedSplit(normalized, client)
   return { shared: true, total: money(split.total), mine: money(split.mine), partnerTotal: money(split.partnerTotal), receiver: sharedReceiver(normalized, client) }
 }
@@ -18,7 +19,7 @@ export function partnerAllocation(charge = {}, client = {}) {
 // CadaUm: a baixa informa o total quitado; só a fração do escritório integra seu caixa.
 export function officeCustomerCash(charge = {}, client = {}, payment = {}) {
   const gross = money(payment.valorRecebido)
-  const allocation = partnerAllocation(charge, client)
+  const allocation = partnerAllocation(charge, client, true)
   if (!allocation.shared || allocation.receiver === 'Escritorio') return gross
   if (allocation.receiver.startsWith('partner:')) return 0
   if (allocation.receiver === 'CadaUm') return allocation.total > 0
@@ -28,7 +29,7 @@ export function officeCustomerCash(charge = {}, client = {}, payment = {}) {
 }
 
 export function expectedPartnerSettlement(charge = {}, client = {}) {
-  const allocation = partnerAllocation(charge, client)
+  const allocation = partnerAllocation(charge, client, true)
   if (!allocation.shared || allocation.receiver === 'CadaUm') return null
   if (allocation.receiver === 'Escritorio') return { tipo: 'saida', valor: allocation.partnerTotal }
   if (allocation.receiver.startsWith('partner:')) return { tipo: 'entrada', valor: allocation.mine }
@@ -63,7 +64,7 @@ export function partnerForecast30Days(finance = [], clients = [], day = '') {
 // Acertos históricos marcados apenas como "Liquidado" continuam preservados,
 // sem se inventar uma movimentação bancária retroativa.
 export function partnerSettlementCash(charge = {}, client = {}) {
-  if (Array.isArray(charge.compartilhadoAcertos) || !received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
+  if (Array.isArray(charge.compartilhadoAcertos) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
   const expected = expectedPartnerSettlement(charge, client)
   const actual = charge.compartilhadoAcertoPagamento
   if (!expected || !expected.valor || !actual?.data || !actual?.contaId) return null
