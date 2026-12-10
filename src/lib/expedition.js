@@ -206,7 +206,7 @@ export function expeditionChanges(before = {}, after = {}) {
       const label = titleOf(row, 'Obrigação') + clientLabel(clientId)
       push('obligation', keyOf('obligation', id, clientId), label, flag(done(next.status))-flag(done(prev.status)))
       if (old.quantitativo && row.quantitativo) push('quantity', keyOf('obligationQuantity', id, clientId), label,
-        qty(next.quantidadeConcluida)-qty(prev.quantidadeConcluida), row.unidade || 'unidades', id)
+        qty(next.quantidadeConcluida)-qty(prev.quantidadeConcluida), row.unidadeQuantidade || row.unidade || 'Pessoas', id)
     }
   }
   return changes

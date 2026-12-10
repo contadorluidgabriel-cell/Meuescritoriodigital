@@ -1,28 +1,31 @@
 import { today } from './storage.js'
+import { obligationLinkEntityType } from './entityUtils.js'
 import { updateObligationLinkQuantity } from './obligationQuantity.js'
 
 const normalized = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 const settled = status => normalized(status) === 'concluida' || normalized(status) === 'nao se aplica'
 
-export function completeObligationLink(obligations = [], obligationId = '', clientId = '', completedAt = today()) {
+export function completeObligationLink(obligations = [], obligationId = '', clientId = '', completedAt = today(), entityType = '') {
   const targetObligationId = String(obligationId || '')
   const targetClientId = String(clientId || '')
   if (!targetObligationId || !targetClientId) return { changed: false, obligations, error: 'CNPJ pendente não identificado.' }
 
   const target = (obligations || []).find(o => String(o.id) === targetObligationId)
+  const candidates=(target?.clientes||[]).filter(l=>String(l.clienteId)===targetClientId&&(!entityType||obligationLinkEntityType(l)===entityType))
+  if(candidates.length!==1)return {changed:false,obligations,error:'Vínculo não identificado ou ambíguo.'}
   if(target?.quantitativo){
-    const link=(target.clientes||[]).find(l=>String(l.clienteId)===targetClientId)
+    const link=candidates[0]
     if(!link||settled(link.status)||Number(link.quantidadePessoas)<=0)return {changed:false,obligations,error:'Obrigação quantitativa indisponível.'}
     // Não inventar produção: o usuário deve lançar a quantidade executada antes de concluir.
     if(Number(link.quantidadeConcluida)<Number(link.quantidadePessoas))return {changed:false,obligations,error:'Informe a produção restante antes de concluir a obrigação.'}
-    return updateObligationLinkQuantity(obligations,obligationId,clientId,link.quantidadePessoas,completedAt)
+    return updateObligationLinkQuantity(obligations,obligationId,clientId,link.quantidadePessoas,completedAt,entityType)
   }
   let changed = false
   let completedLink = null
   const next = (Array.isArray(obligations) ? obligations : []).map(obligation => {
     if (String(obligation?.id || '') !== targetObligationId) return obligation
     const links = (Array.isArray(obligation.clientes) ? obligation.clientes : []).map(link => {
-      if (changed || String(link?.clienteId || '') !== targetClientId || settled(link?.status)) return link
+      if (changed || String(link?.clienteId || '') !== targetClientId || (entityType&&obligationLinkEntityType(link)!==entityType) || settled(link?.status)) return link
       changed = true
       completedLink = { ...link, status: 'Concluída', concluidoEm: completedAt || today() }
       return completedLink

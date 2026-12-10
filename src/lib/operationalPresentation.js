@@ -19,7 +19,7 @@ export function obligationProgress(office = {}, obligationId = '') {
   const { clients, linked } = maps(office)
   const links = obligation.clientes || []
   const doneLinks = links.filter(link => isDone(link.status) || normalize(link.status) === 'nao se aplica')
-  const openLinks = links.filter(link => !(isDone(link.status) || normalize(link.status) === 'nao se aplica'))
+  const openLinks = links.filter(link => !(isDone(link.status) || normalize(link.status) === 'nao se aplica')).sort((a,b)=>String(a.vencimento||obligation.vencimento||'9999-12-31').localeCompare(String(b.vencimento||obligation.vencimento||'9999-12-31')))
   const first = openLinks[0] || links[0] || null
   let firstEntity = null
   let firstEntityType = 'client'
