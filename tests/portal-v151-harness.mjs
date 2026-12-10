@@ -18,7 +18,7 @@ export async function runPortalTests(sources,access){
   const mailer={auth:{signInWithOtp:async input=>{mail.push(input);return {error:control.mailFail?{message:'smtp failed'}:null}}}};
   const createClient=(url,key)=>key==='secret-test'?db:mailer;
   class MockResponse{constructor(body,options={}){this.body=body;this.status=options.status||200;this.headers=options.headers||{}}async json(){return JSON.parse(this.body)}}
-  function handler(n){let h;const Deno={env:{get:k=>env[k]},serve:fn=>{h=fn}};const source=sources[n].replace(/^import .*$/gm,'').replace(/:unknown\b|:any\b/g,'').replace(/(Deno\.env\.get\('[^']+'\))!/g,'$1');new Function('Deno','createClient','Response',...Object.keys(logic),source)(Deno,createClient,MockResponse,...Object.values(logic));return h}
+  function handler(n){let h;const Deno={env:{get:k=>env[k]},serve:fn=>{h=fn}};const source=sources[n].replace(/^import .*$/gm,'').replace(/:unknown\b|:any\b/g,'').replace(/(Deno\.env\.get\('[^']+'\))!(?!=)/g,'$1');new Function('Deno','createClient','Response',...Object.keys(logic),source)(Deno,createClient,MockResponse,...Object.values(logic));return h}
   async function call(n,token,input={},method='POST'){const h=handler(n);const r=await h({method,headers:{get:k=>k.toLowerCase()==='authorization'&&token?'Bearer '+token:''},json:async()=>input,text:async()=>JSON.stringify(input)});return {status:r.status,body:r.body?await r.json():null,headers:r.headers}}
   return {rows,users,mail,env,control,call}
  }
