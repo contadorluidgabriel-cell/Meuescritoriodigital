@@ -1,3 +1,4 @@
+import ClientPortalDraft from './ClientPortalDraft.jsx'
 import {useMemo,useState,useEffect,useRef} from 'react'
 import {clientCenterSummary,clientCompetenceCharges,clientProcessCard,safeClientContact} from '../lib/clientCenter.js'
 import {clientFinanceTotals} from '../lib/clientProfile.js'
@@ -9,19 +10,19 @@ import '../client-center-v1471.css'
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const date=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'Não informado'
 const name=c=>c.razao||c.nome||c.fantasia||'Cliente'
-const tabLabels={overview:'Visão geral',finance:'Financeiro',obligations:'Obrigações',processes:'Processos',tasks:'Tarefas',history:'Histórico',data:'Dados cadastrais',outsourcing:'Terceirização'}
+const tabLabels={overview:'Visão geral',finance:'Financeiro',obligations:'Obrigações',processes:'Processos',tasks:'Tarefas',history:'Histórico',data:'Dados cadastrais',outsourcing:'Terceirização',portal:'Portal do Cliente'}
 const empty=label=><p className="cc-empty">{label}</p>
 function Metric({label,value,onClick,tone}){return <article><button type="button" onClick={onClick} className={'cc-metric '+(tone||'')}><small>{label}</small><strong>{value}</strong></button></article>}
 function List({rows,render,emptyText}){const [limit,setLimit]=useState(20);return <div className="cc-list">{rows.slice(0,limit).map(render)}{!rows.length?empty(emptyText):null}{rows.length>limit?<button type="button" onClick={()=>setLimit(n=>n+20)}>Mostrar mais ({rows.length-limit})</button>:null}</div>}
 function ProcessCard({process,onOpen}){const p=clientProcessCard(process,today());return <article className="cc-process"><div className="cc-row"><b>{p.title}</b><span className="cc-tag">{p.status}</span></div>{p.action?<p>{p.action.actionLabel}</p>:null}{p.total?<><div className="cc-track" role="progressbar" aria-label="Progresso do processo" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100}><i style={{width:p.percent+'%'}}/></div><small>{p.done} de {p.total} etapas · {p.percent}%</small></>:null}<div className="cc-row"><small>Prazo final: {date(process.prazoFinal)}</small>{onOpen?<button type="button" onClick={()=>onOpen(p.id)}>Abrir processo</button>:null}</div></article>}
-export default function ClientCenter({client,tasks,processes,obligations,charges,financeTotals,outsourcing,partnerNames,update,onClose,onEdit,onOpenTasks,onNewProcess,onOpenProcess,onOpenFinance,previous,next,onSwitch,responsibility,followup}){
+export default function ClientCenter({client,tasks,processes,obligations,charges,financeTotals,outsourcing,partnerNames,update,onClose,onEdit,onOpenTasks,onNewProcess,onOpenProcess,onOpenFinance,previous,next,onSwitch,responsibility,followup,access}){
  const [tab,setTab]=useState('overview'),[period,setPeriod]=useState(''),[actionMenu,setActionMenu]=useState(false)
  const heading=useRef(null),day=today()
  useEffect(()=>{heading.current?.focus()},[])
  const summary=useMemo(()=>clientCenterSummary({client,tasks,processes,obligations,charges,outsourcing,day}),[client,tasks,processes,obligations,charges,outsourcing,day])
  const scoped=useMemo(()=>clientCompetenceCharges(charges,period),[charges,period]),totals=period?clientFinanceTotals(scoped,day):financeTotals
  const contact=safeClientContact(client),isActive=client.status!=='Inativo',isPF=summary.kind==='person',recurring=summary.kind==='recurring'||summary.kind==='outsourcing'&&client.relacionamento==='Recorrente'
- const tabs=['overview','finance',...(summary.kind==='outsourcing'?['outsourcing']:[]),'obligations','processes','tasks','history','data']
+ const tabs=['overview','finance',...(summary.kind==='outsourcing'?['outsourcing']:[]),'obligations','processes','tasks','history','data','portal']
  function go(t){setTab(t);setActionMenu(false)}
  return <section className="cc-page" aria-label="Central do Cliente" data-client-id={client.id}>
  <div className="cc-top"><button type="button" aria-label="Voltar à lista de clientes" onClick={onClose}>‹ Clientes</button><div className="cc-neighbors"><button type="button" disabled={!previous} onClick={()=>onSwitch(previous)} aria-label="Cliente anterior">‹</button><button type="button" disabled={!next} onClick={()=>onSwitch(next)} aria-label="Próximo cliente">›</button></div></div>
@@ -38,6 +39,7 @@ export default function ClientCenter({client,tasks,processes,obligations,charges
  {tab==='processes'?<section className="cc-panel"><h2>Processos vinculados</h2><List rows={processes} emptyText="Nenhum processo vinculado." render={p=><ProcessCard key={p.id} process={p} onOpen={onOpenProcess}/>}/></section>:null}
  {tab==='tasks'?<section className="cc-panel"><header><h2>Tarefas vinculadas</h2>{onOpenTasks?<button type="button" onClick={onOpenTasks}>Abrir tarefas</button>:null}</header><List rows={tasks} emptyText="Nenhuma tarefa vinculada." render={t=><article key={t.id}><div className="cc-row"><b>{t.titulo}</b><span className="cc-tag">{t.status||'Pendente'}</span></div><p>Prazo: {date(t.prazo)}</p></article>}/></section>:null}
  {tab==='history'?<section className="cc-panel"><ClientHistory client={client} tasks={tasks} processes={processes} charges={charges} obligations={obligations} update={update}/></section>:null}
+ {tab==='portal'?<ClientPortalDraft key={client.id} client={client} update={update} access={access}/>:null}
  {tab==='data'?<section className="cc-panel"><header><h2>Dados cadastrais</h2><button type="button" onClick={onEdit}>Editar cadastro</button></header><dl className="cc-data">{[['Nome / razão social',name(client)],[isPF?'CPF':'CNPJ',client.documento],...(!isPF?[['Nome fantasia',client.fantasia],['Tributação',client.tributacao],['Atividade',client.atividade],['Departamentos',(client.departamentos||[]).join(', ')],['Atendimento',client.perfilAtendimento],['Parceiros',partnerNames]]:[]),['Relacionamento',client.relacionamento],['Status',client.status],['Entrada',date(client.dataEntrada)],...(!isActive?[['Saída',date(client.dataSaida)],['Motivo da saída',client.motivoSaida]]:[]),...(recurring?[['Honorário mensal',money(client.mensalidade)],['Dia de vencimento',client.vencimento]]:[]),['WhatsApp',client.whatsapp],['Telefone',client.telefone],['E-mail',client.email],['Endereço',client.endereco]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||'Não informado'}</dd></div>)}</dl>{responsibility}<h3>Observações internas</h3><p className="cc-pre">{client.observacoes||'Nenhuma observação.'}</p></section>:null}
  </div></section>
 }

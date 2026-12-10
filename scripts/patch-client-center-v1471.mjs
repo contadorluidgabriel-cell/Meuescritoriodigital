@@ -12,7 +12,7 @@ export function applyClientCenterV1471(root){
  const start=s.indexOf('function ClientDetails('),a=s.indexOf('  return <Modal',start),b=s.indexOf('\nfunction DetailList',a)
  if(a<0||b<a)throw Error('client detail body')
  const old=s.slice(a,b),responsibility=old.match(/<ClientPrimaryResponsible[^>]*\/>/)?.[0]||'null',followup=old.match(/<FollowUpLinked[^>]*\/>/)?.[0]||'null'
- s=s.slice(0,a)+`  return <ClientCenter client={client} tasks={tasks} processes={processes} obligations={obligations} charges={charges} financeTotals={financeTotals} outsourcing={outsourcing} partnerNames={clientPartners.map(p=>p.nome||p.razao).filter(Boolean).join(', ')} update={update} previous={previous} next={next} onSwitch={onSwitch} onClose={onClose} onEdit={onEdit} onOpenTasks={onOpenTasks} onNewProcess={onNewProcess} onOpenProcess={onOpenProcess} onOpenFinance={onOpenFinance} responsibility={${responsibility}} followup={${followup}}/>\n}\n`+s.slice(b)
+ s=s.slice(0,a)+`  return <ClientCenter access={access} client={client} tasks={tasks} processes={processes} obligations={obligations} charges={charges} financeTotals={financeTotals} outsourcing={outsourcing} partnerNames={clientPartners.map(p=>p.nome||p.razao).filter(Boolean).join(', ')} update={update} previous={previous} next={next} onSwitch={onSwitch} onClose={onClose} onEdit={onEdit} onOpenTasks={onOpenTasks} onNewProcess={onNewProcess} onOpenProcess={onOpenProcess} onOpenFinance={onOpenFinance} responsibility={${responsibility}} followup={${followup}}/>\n}\n`+s.slice(b)
  // Avoid leaving a blank list if a selected record disappears during refresh.
  s=replace(s,'{!details?<>','{!details||!(office.clients||[]).some(c=>String(c.id)===String(details.id))?<>')
  writeFileSync(path,'// MED_CLIENT_CENTER_V1471\n'+s)
