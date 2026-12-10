@@ -8,7 +8,7 @@ const assert=(v,msg)=>{if(!v)throw Error(msg)}
 for(const width of [1440,768,390,320]){
  const page=await browser.newPage({viewport:{width,height:900},timezoneId:'America/Belem'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'partners',exact:true}).waitFor()
- for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace']){
+ for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick']){
   await check(view+' '+width+'px layout',async()=>{await page.getByRole('button',{name:view,exact:true}).click();await page.waitForTimeout(150);await page.screenshot({path:'audit-screenshots/'+view+'-'+width+'.png',fullPage:true});const s=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert(s.scroll<=width+2,'horizontal page overflow '+JSON.stringify(s));assert(!errors.length,'runtime: '+errors.join('; '))})
  }
  await page.close()
@@ -96,6 +96,31 @@ await check('obligations detail closes at total and allows correction from 100 t
 })
 await ob.close()
 
+
+const pr=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
+pr.setDefaultTimeout(4500)
+await pr.goto('http://127.0.0.1:4179/audit.html')
+await check('process quick status updates external waiting and allows clearing destination',async()=>{
+ await pr.getByRole('button',{name:'process-quick',exact:true}).click()
+ const status=pr.getByRole('combobox',{name:/Status da etapa Conferir documentos/})
+ await status.selectOption('Aguardando órgão')
+ const field=pr.getByRole('textbox',{name:/Aguardando em ou por/})
+ await field.fill('Órgão fictício');await field.blur()
+ await field.fill('');await field.blur()
+ await pr.getByRole('button',{name:'partners',exact:true}).click()
+ await pr.getByRole('button',{name:'process-quick',exact:true}).click()
+ assert(await pr.getByRole('textbox',{name:/Aguardando em ou por/}).inputValue()==='','waiting target was restored after remount')
+})
+await check('process module mobile editor opens without viewport overflow',async()=>{
+ await pr.getByRole('button',{name:'process-workspace',exact:true}).click()
+ await pr.getByRole('button',{name:/Novo processo/}).click()
+ const modal=pr.getByRole('dialog').first()
+ await modal.waitFor()
+ await pr.screenshot({path:'audit-screenshots/process-editor-390.png'})
+ const rect=await modal.boundingBox()
+ assert(rect.x>=-1&&rect.x+rect.width<=391,'process editor extends outside mobile viewport')
+})
+await pr.close()
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

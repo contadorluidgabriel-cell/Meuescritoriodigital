@@ -1,7 +1,11 @@
 import { effectiveChargeStatus, paymentSummary, chargePayments } from './financePro.js'
 
-import { rescaleShared } from './financeEditing.js'
-const money = value => Math.round(Math.max(0, Number(value) || 0) * 100) / 100
+import { rescaleShared, settledPrincipal } from './financeEditing.js'
+const money = value => Number.isFinite(Number(value))?Math.round(Math.max(0,Number(value))*100)/100:0
+const cents=value=>Math.round(money(value)*100)
+export function validProcessDate(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T12:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
+export const validProcessMoney=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))&&Number(value)>=0&&Number.isSafeInteger(Math.round(Number(value)*100))
+const principalPaid=charge=>settledPrincipal(charge)
 const normalize = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 
 export function processIsCancelled(process = {}) {
@@ -21,8 +25,9 @@ export function processCancellationSummary(process = {}, finance = []) {
     && String(charge.origemId || '') === String(process.id || '')
   )
   const paid = money(charges.reduce((sum, charge) => sum + paymentSummary(charge).receivedCash, 0))
-  const balance = money(Math.max(0, due - paid))
-  const overpaid = money(Math.max(0, paid - due))
+  const applied=money(charges.reduce((sum,charge)=>sum+principalPaid(charge),0))
+  const balance = money(Math.max(0, due - applied))
+  const overpaid = money(Math.max(0, applied - due))
   return { contracted, due, paid, balance, overpaid, charges }
 }
 
@@ -30,7 +35,8 @@ export function processCancellationError(process = {}) {
   if (!processIsCancelled(process)) return ''
   if (!String(process.cancelamentoPor || '').trim()) return 'Informe quem solicitou o cancelamento.'
   if (!String(process.cancelamentoMotivo || '').trim()) return 'Informe o motivo do cancelamento.'
-  if (!String(process.cancelamentoData || '').trim()) return 'Informe a data do cancelamento.'
+  if (!validProcessDate(process.cancelamentoData)) return 'Informe uma data de cancelamento válida.'
+  if(process.cancelamentoValorDevido!==''&&process.cancelamentoValorDevido!=null&&!validProcessMoney(process.cancelamentoValorDevido))return 'Informe um valor devido válido e não negativo.'
   if (money(process.cancelamentoValorDevido) > money(process.financeiroValor) && money(process.financeiroValor) > 0) {
     return 'O valor devido no cancelamento não pode ser maior que o valor contratado.'
   }
@@ -43,30 +49,21 @@ function linkedProcessCharge(charge = {}, process = {}) {
     && String(charge.origemId || '') === String(process.id || '')
 }
 
-function allocateCancellationTotal(charges = [], total = 0) {
-  const targetCents = Math.round(money(total) * 100)
-  const originals = charges.map(charge => money(charge.cancelamentoValorOriginal ?? charge.valor))
-  const originalCents = originals.map(value => Math.round(value * 100))
-  const originalTotal = originalCents.reduce((sum, value) => sum + value, 0)
-  if (!charges.length) return []
-  if (targetCents <= 0) return charges.map(() => 0)
-  if (originalTotal <= 0) {
-    const base = Math.floor(targetCents / charges.length)
-    let remainder = targetCents - base * charges.length
-    return charges.map(() => {
-      const cents = base + (remainder > 0 ? 1 : 0)
-      remainder -= remainder > 0 ? 1 : 0
-      return cents / 100
-    })
-  }
-
-  let remaining = targetCents
-  return charges.map((charge, index) => {
-    if (index === charges.length - 1) return remaining / 100
-    const cents = Math.min(remaining, Math.round(targetCents * originalCents[index] / originalTotal))
-    remaining -= cents
-    return cents / 100
-  })
+// Apply already liquidated principal first; distribute only the remaining agreement over original unpaid capacity.
+function allocateCancellationTotal(charges=[],total=0){
+ const target=cents(total),original=charges.map(c=>cents(c.cancelamentoValorOriginal??c.valor)),paid=charges.map(c=>cents(principalPaid(c)))
+ const paidTotal=paid.reduce((a,b)=>a+b,0)
+ function distribute(amount,weights){
+  const weightTotal=weights.reduce((a,b)=>a+b,0)
+  if(!weights.length)return []
+  if(!weightTotal){const base=Math.floor(amount/weights.length),rest=amount-base*weights.length;return weights.map((_,i)=>base+(i<rest?1:0))}
+  let cumulative=0,previous=0
+  return weights.map(weight=>{cumulative+=weight;const next=Math.round(amount*cumulative/weightTotal),value=next-previous;previous=next;return value})
+ }
+ if(target<=paidTotal)return distribute(target,paid).map(n=>n/100)
+ const remaining=target-paidTotal
+ const shares=distribute(remaining,original.map((v,i)=>Math.max(0,v-paid[i])))
+ return paid.map((v,i)=>(v+shares[i])/100)
 }
 
 export function reconcileProcessCancellationFinance(finance = [], process = {}, day = '') {
@@ -74,7 +71,13 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
   const linked = (finance || []).filter(charge => linkedProcessCharge(charge, process))
   if (!linked.length) return { finance, changed: false }
 
+  if(process.cancelamentoValorDevido!==''&&process.cancelamentoValorDevido!=null&&!validProcessMoney(process.cancelamentoValorDevido))return {finance,changed:false,error:'Valor devido inválido.'}
   const due = money(process.cancelamentoValorDevido)
+  const cancellationKey = `${String(process.cancelamentoData || '')}:${due.toFixed(2)}`
+  const active=linked.filter(c=>normalize(c.status)!=='cancelado')
+  const targetBalance=Math.max(0,cents(due)-linked.reduce((sum,c)=>sum+cents(principalPaid(c)),0))
+  // Keep an already correct agreement stable even when subsequent installments are paid.
+  if(linked.every(c=>String(c.cancelamentoProcessoChave||'')===cancellationKey)&&active.reduce((sum,c)=>sum+cents(c.valor),0)===cents(due)&&active.reduce((sum,c)=>sum+cents(paymentSummary(c).balance),0)===targetBalance)return {finance,changed:false}
   const allocated = allocateCancellationTotal(linked, due)
   const linkedIndexes = new Map(linked.map((charge, index) => [String(charge.id || ''), index]))
   let changed = false
@@ -86,7 +89,6 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
 
     const original = money(charge.cancelamentoValorOriginal ?? charge.valor)
     const value = money(allocated[linkedIndex] || 0)
-    const cancellationKey = `${String(process.cancelamentoData || '')}:${due.toFixed(2)}`
     const alreadyAdjusted = String(charge.cancelamentoProcessoChave || '') === cancellationKey
       && money(charge.cancelamentoValorOriginal) === original
       && (value <= 0 ? String(charge.status || '').toLowerCase() === 'cancelado' : money(charge.valor) === value)

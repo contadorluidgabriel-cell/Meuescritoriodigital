@@ -1,3 +1,4 @@
+import {processIsClosed} from './processCancellation.js'
 import { isDone } from './storage.js'
 
 const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'
@@ -32,7 +33,7 @@ export function collectCalendarEvents(office) {
       id: String(process.id),
       clientId: String(process.clientId || ''),
       client: clients.get(String(process.clientId)) || 'Cliente',
-      done: isDone(process.status),
+      done: processIsClosed(process),
       status: process.status || 'Novo',
     })
   })
