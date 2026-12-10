@@ -1,3 +1,4 @@
+import {validProcessDate} from './processCancellation.js'
 import { today, uid } from './storage.js'
 import { initializeProcessPlanning } from './processPlanning.js'
 
@@ -94,6 +95,7 @@ export function createInitialClientServices({
   makeId = uid,
   now = () => new Date().toISOString(),
 } = {}) {
+  if(!client.id||client.status==='Inativo'||!validProcessDate(client.dataEntrada||baseDate))return {tasks:[],processes:[]}
   const selected = new Set(selectedKeys || [])
   const tasks = (taskTemplates || [])
     .filter(model => selected.has(clientServiceKey('task', model.id)))

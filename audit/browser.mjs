@@ -8,7 +8,7 @@ const assert=(v,msg)=>{if(!v)throw Error(msg)}
 for(const width of [1440,768,390,320]){
  const page=await browser.newPage({viewport:{width,height:900},timezoneId:'America/Belem'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'partners',exact:true}).waitFor()
- for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick']){
+ for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick','clients']){
   await check(view+' '+width+'px layout',async()=>{await page.getByRole('button',{name:view,exact:true}).click();await page.waitForTimeout(150);await page.screenshot({path:'audit-screenshots/'+view+'-'+width+'.png',fullPage:true});const s=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert(s.scroll<=width+2,'horizontal page overflow '+JSON.stringify(s));assert(!errors.length,'runtime: '+errors.join('; '))})
  }
  await page.close()
@@ -135,6 +135,61 @@ await check('process history is recorded after quick status and visible in detai
  await pr.screenshot({path:'audit-screenshots/process-history-390.png'})
 })
 await pr.close()
+
+const cl=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
+cl.setDefaultTimeout(4500)
+await cl.goto('http://127.0.0.1:4179/audit.html')
+async function openClient(){await cl.getByRole('button',{name:'clients',exact:true}).click();await cl.getByRole('button',{name:'Abrir',exact:true}).first().click();await cl.getByRole('dialog').waitFor()}
+async function closeClient(){await cl.getByRole('dialog').getByRole('button',{name:'Fechar',exact:true}).click()}
+await check('client detail: partial payment and canceled cash are included, canceled balance excluded',async()=>{
+ await openClient()
+ await cl.getByRole('dialog').getByRole('button',{name:'Financeiro',exact:true}).click()
+ const values=await cl.locator('.overview-grid article').allTextContents()
+ const norm=v=>v.replace(/\s/g,'')
+ assert(values.some(v=>norm(v).includes('RecebidoR$150,00')),'received must include partial and canceled cash: '+JSON.stringify(values))
+ assert(values.some(v=>norm(v).includes('AreceberR$300,00')),'pending balance must exclude canceled charge')
+})
+await check('client detail: canceled process not included in active count',async()=>{
+ await cl.getByRole('dialog').getByRole('button',{name:'Visão geral',exact:true}).click()
+ const values=await cl.locator('.overview-grid article').allTextContents()
+ assert(values.some(v=>v.replace(/\s/g,'').includes('Processosativos1')),'expected 1 active process: '+JSON.stringify(values))
+})
+await check('client detail: obligation entity type isolates linked company with same ID',async()=>{
+ await cl.getByRole('dialog').getByRole('button',{name:'Obrigações',exact:true}).click()
+ assert(await cl.getByText('Obrigação direta sintética',{exact:true}).count()===1,'direct obligation missing')
+ assert(await cl.getByText('Obrigação terceirizada sintética',{exact:true}).count()===0,'linked company obligation leaked into direct client')
+})
+await check('client detail mobile dialog fits viewport',async()=>{
+ const dialog=cl.locator('.client-modal-card').first()
+ const rect=await dialog.boundingBox()
+ assert(rect&&rect.x>=-1&&rect.x+rect.width<=391,'client detail overflows viewport')
+ await cl.screenshot({path:'audit-screenshots/client-details-390.png'})
+})
+await check('client history registers and retains a note across reopening',async()=>{
+ await cl.getByRole('dialog').getByRole('button',{name:'Histórico',exact:true}).click()
+ await cl.getByLabel('Registrar atendimento').fill('Atendimento sintético de teste')
+ await cl.getByRole('button',{name:'Registrar atendimento',exact:true}).click()
+ await cl.getByText('Atendimento sintético de teste',{exact:true}).waitFor()
+ await closeClient();await openClient()
+ await cl.getByRole('dialog').getByRole('button',{name:'Histórico',exact:true}).click()
+ await cl.getByText('Atendimento sintético de teste',{exact:true}).waitFor()
+})
+await check('client mobile form creates a PF and finds it by normalized search',async()=>{
+ await closeClient()
+ await cl.getByRole('tab',{name:/Pessoa Física/}).click()
+ await cl.getByRole('button',{name:/Novo cliente/}).click()
+ const dlg=cl.getByRole('dialog')
+ await dlg.getByLabel('CPF *',{exact:true}).fill('52998224725')
+ await dlg.getByLabel('Nome completo *',{exact:true}).fill('Pessoa Sintética')
+ await dlg.getByRole('button',{name:'Salvar cliente',exact:true}).click()
+ await cl.getByText('Pessoa Sintética',{exact:true}).waitFor()
+ await cl.getByPlaceholder(/Buscar nesta visão/).fill('52998224725')
+ await cl.getByText('Pessoa Sintética',{exact:true}).waitFor()
+ await cl.getByPlaceholder(/Buscar nesta visão/).fill('não localizado')
+ await cl.getByText('Nenhum cliente encontrado.',{exact:true}).waitFor()
+})
+await cl.close()
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
