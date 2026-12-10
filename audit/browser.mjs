@@ -139,39 +139,39 @@ await pr.close()
 const cl=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
 cl.setDefaultTimeout(4500)
 await cl.goto('http://127.0.0.1:4179/audit.html')
-async function openClient(){await cl.getByRole('button',{name:'clients',exact:true}).click();await cl.getByRole('button',{name:'Abrir',exact:true}).first().click();await cl.getByRole('dialog').waitFor()}
-async function closeClient(){await cl.getByRole('dialog').getByRole('button',{name:'Fechar',exact:true}).click()}
+async function openClient(){await cl.getByRole('button',{name:'clients',exact:true}).click();await cl.getByRole('button',{name:'Abrir',exact:true}).first().click();await cl.getByRole('region',{name:'Central do Cliente'}).waitFor()}
+async function closeClient(){await cl.getByRole('button',{name:'Voltar à lista de clientes'}).click()}
 await check('client detail: partial payment and canceled cash are included, canceled balance excluded',async()=>{
  await openClient()
- await cl.getByRole('dialog').getByRole('button',{name:'Financeiro',exact:true}).click()
+ await cl.getByRole('region',{name:'Central do Cliente'}).getByRole('button',{name:'Financeiro',exact:true}).click()
  const values=await cl.locator('.overview-grid article').allTextContents()
  const norm=v=>v.replace(/\s/g,'')
  assert(values.some(v=>norm(v).includes('RecebidoR$150,00')),'received must include partial and canceled cash: '+JSON.stringify(values))
  assert(values.some(v=>norm(v).includes('AreceberR$300,00')),'pending balance must exclude canceled charge')
 })
 await check('client detail: canceled process not included in active count',async()=>{
- await cl.getByRole('dialog').getByRole('button',{name:'Visão geral',exact:true}).click()
+ await cl.getByRole('region',{name:'Central do Cliente'}).getByRole('button',{name:'Visão geral',exact:true}).click()
  const values=await cl.locator('.overview-grid article').allTextContents()
  assert(values.some(v=>v.replace(/\s/g,'').includes('Processosativos1')),'expected 1 active process: '+JSON.stringify(values))
 })
 await check('client detail: obligation entity type isolates linked company with same ID',async()=>{
- await cl.getByRole('dialog').getByRole('button',{name:'Obrigações',exact:true}).click()
+ await cl.getByRole('region',{name:'Central do Cliente'}).getByRole('button',{name:'Obrigações',exact:true}).click()
  assert(await cl.getByText('Obrigação direta sintética',{exact:true}).count()===1,'direct obligation missing')
  assert(await cl.getByText('Obrigação terceirizada sintética',{exact:true}).count()===0,'linked company obligation leaked into direct client')
 })
-await check('client detail mobile dialog fits viewport',async()=>{
- const dialog=cl.locator('.client-modal-card').first()
+await check('client center mobile page fits viewport',async()=>{
+ const dialog=cl.locator('.cc-page').first()
  const rect=await dialog.boundingBox()
  assert(rect&&rect.x>=-1&&rect.x+rect.width<=391,'client detail overflows viewport')
  await cl.screenshot({path:'audit-screenshots/client-details-390.png'})
 })
 await check('client history registers and retains a note across reopening',async()=>{
- await cl.getByRole('dialog').getByRole('button',{name:'Histórico',exact:true}).click()
+ await cl.getByRole('region',{name:'Central do Cliente'}).getByRole('button',{name:'Histórico',exact:true}).click()
  await cl.getByLabel('Registrar atendimento').fill('Atendimento sintético de teste')
  await cl.getByRole('button',{name:'Registrar atendimento',exact:true}).click()
  await cl.getByText('Atendimento sintético de teste',{exact:true}).waitFor()
  await closeClient();await openClient()
- await cl.getByRole('dialog').getByRole('button',{name:'Histórico',exact:true}).click()
+ await cl.getByRole('region',{name:'Central do Cliente'}).getByRole('button',{name:'Histórico',exact:true}).click()
  await cl.getByText('Atendimento sintético de teste',{exact:true}).waitFor()
 })
 await check('client mobile form creates a PF and finds it by normalized search',async()=>{
@@ -187,6 +187,31 @@ await check('client mobile form creates a PF and finds it by normalized search',
  await cl.getByText('Pessoa Sintética',{exact:true}).waitFor()
  await cl.getByPlaceholder(/Buscar nesta visão/).fill('não localizado')
  await cl.getByText('Nenhum cliente encontrado.',{exact:true}).waitFor()
+})
+await check('client center preserves selection and filters finance by competence',async()=>{
+ await cl.getByRole('tab',{name:/Recorrentes/}).click()
+ await openClient()
+ const center=cl.getByRole('region',{name:'Central do Cliente'})
+ await center.getByRole('button',{name:'Financeiro',exact:true}).click()
+ const group=center.getByRole('group',{name:'Competência das cobranças'})
+ await group.getByRole('button',{name:'Mês atual',exact:true}).click()
+ const values=await center.locator('.overview-grid article').allTextContents()
+ assert(values.some(v=>v.replace(/\s/g,'').includes('RecebidoR$100,00')),'competence must exclude undated canceled charge')
+ await center.getByRole('button',{name:'Dados cadastrais',exact:true}).click()
+ await center.getByRole('button',{name:'Editar cadastro',exact:true}).first().click()
+ await cl.getByRole('dialog').getByRole('button',{name:'Cancelar',exact:true}).click()
+ assert(await center.count()===1,'editing must not close client center')
+ await closeClient()
+})
+await check('client center layouts at 320, 768 and 1440 pixels',async()=>{
+ await openClient()
+ for(const w of [320,768,1440]){
+  await cl.setViewportSize({width:w,height:900})
+  const width=await cl.evaluate(()=>document.documentElement.scrollWidth)
+  assert(width<=w+1,'client center overflows '+w+': '+width)
+  await cl.screenshot({path:'audit-screenshots/client-center-'+w+'.png'})
+ }
+ await closeClient()
 })
 await cl.close()
 
