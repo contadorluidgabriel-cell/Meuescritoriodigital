@@ -98,7 +98,7 @@ async function authenticatedUser(req: Request) {
   const client = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await client.auth.getUser(token);
   if (error) return null;
-  return data.user;
+  return !data.user || data.user.is_anonymous === true || data.user.app_metadata?.portal_only === true ? null : data.user;
 }
 
 async function activeWorkspaceId(userId: string, requestedWorkspaceId = "") {
