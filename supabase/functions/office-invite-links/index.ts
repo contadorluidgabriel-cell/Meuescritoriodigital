@@ -32,7 +32,7 @@ async function authenticatedUser(service: any, req: Request) {
   const token = authorization.replace(/^Bearer\s+/i, '').trim()
   if (!token) return null
   const { data, error } = await service.auth.getUser(token)
-  return error || !data?.user ? null : data.user
+  return error || !data?.user || data.user.is_anonymous === true || data.user.app_metadata?.portal_only === true ? null : data.user
 }
 async function requireAdmin(service: any, req: Request, workspaceId: string) {
   const user = await authenticatedUser(service, req)
@@ -170,15 +170,24 @@ Deno.serve(async (req: Request) => {
 
       if (userId) {
         const { data: existingById, error: byIdError } = await service.auth.admin.getUserById(userId)
+        if (existingById?.user?.app_metadata?.portal_only === true || existingById?.user?.is_anonymous === true) return json({ error: 'account_type_conflict', message: 'Tipo de conta incompatível.' }, 409)
         if (byIdError || !existingById?.user || cleanEmail(existingById.user.email) !== email) return json({ error: 'account_mismatch', message: 'O usuário vinculado a este convite não corresponde ao e-mail esperado.' }, 409)
-        const { error: updateAuthError } = await service.auth.admin.updateUserById(userId, { password, email_confirm: true, user_metadata: { ...(existingById.user.user_metadata || {}), full_name: loaded.member.display_name || existingById.user.user_metadata?.full_name || '' } })
-        if (updateAuthError) throw updateAuthError
+        if (existingById.user.email_confirmed_at || existingById.user.last_sign_in_at) {
+          const loginClient = createClient(supabaseUrl, anonKey || serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
+          const { data: signed, error: signError } = await loginClient.auth.signInWithPassword({ email, password })
+          if (signError || signed?.user?.id !== userId || signed.user.app_metadata?.portal_only === true) return json({ error: 'existing_account', message: 'Informe a senha atual da conta para aceitar o convite.' }, 400)
+        } else {
+          const { error: updateAuthError } = await service.auth.admin.updateUserById(userId, { password, email_confirm: true, user_metadata: { ...(existingById.user.user_metadata || {}), full_name: loaded.member.display_name || existingById.user.user_metadata?.full_name || '' } })
+          if (updateAuthError) throw updateAuthError
+        }
       } else {
         const existing = await findUserByEmail(service, email)
         if (existing) {
+          if (existing.app_metadata?.portal_only === true || existing.is_anonymous === true) return json({ error: 'account_type_conflict', message: 'Tipo de conta incompatível.' }, 409)
           const loginClient = createClient(supabaseUrl, anonKey || serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
           const { data: signed, error: signError } = await loginClient.auth.signInWithPassword({ email, password })
           if (signError || !signed?.user) return json({ error: 'existing_account', message: 'Já existe uma conta com este e-mail. Informe a senha atual dessa conta para aceitar o convite.' }, 400)
+          if (signed.user.app_metadata?.portal_only === true || signed.user.is_anonymous === true) return json({ error: 'account_type_conflict', message: 'Tipo de conta incompatível.' }, 409)
           userId = signed.user.id
         } else {
           const { data: created, error: createError } = await service.auth.admin.createUser({

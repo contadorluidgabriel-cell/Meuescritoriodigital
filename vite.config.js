@@ -1,3 +1,4 @@
+import {applyTenantSecurityV153} from './scripts/patch-tenant-security-v153.mjs'
 import {applyClientCenterV1471} from './scripts/patch-client-center-v1471.mjs'
 import {applyClientV147} from './scripts/patch-client-v147.mjs'
 import {applyProcessV1462} from './scripts/patch-process-v1462.mjs'
@@ -165,6 +166,7 @@ applyProcessV146(root)
 applyProcessV1462(root)
 applyClientV147(root)
 applyClientCenterV1471(root)
+applyTenantSecurityV153(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

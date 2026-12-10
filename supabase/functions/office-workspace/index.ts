@@ -45,52 +45,37 @@ async function authenticatedUser(service: any, req: Request) {
   const token = authorization.replace(/^Bearer\s+/i, '').trim()
   if (!token) return null
   const { data, error } = await service.auth.getUser(token)
-  return error || !data?.user ? null : data.user
+  return error || !data?.user || data.user.is_anonymous === true || data.user.app_metadata?.portal_only === true ? null : data.user
 }
 
 async function claimInvites(service: any, user: any) {
   const email = cleanEmail(user.email)
-  if (!email) return
-  const { data: invited } = await service.from('office_members').select('id,workspace_id,user_id,email,status').eq('email', email).eq('status', 'invited')
+  if (!email || !user.email_confirmed_at || user.app_metadata?.portal_only === true) return
+  const { data: invited, error } = await service.from('office_members').select('id,workspace_id,user_id,email,status').eq('email', email).eq('status', 'invited')
+  if (error) throw error
   for (const row of invited || []) {
     if (row.user_id && String(row.user_id) !== String(user.id)) continue
-    await service.from('office_members').update({ user_id: user.id, status: 'active', joined_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', row.id)
+    const activation = service.from('office_members').update({ user_id: user.id, status: 'active', joined_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'invited').eq('email', email)
+    const { error: activationError } = await (row.user_id ? activation.eq('user_id', row.user_id) : activation.is('user_id', null))
+    if (activationError) throw activationError
   }
 }
 
-async function provisionWorkspace(service: any, user: any) {
-  const { data: existing } = await service.from('office_workspaces').select('*').eq('owner_user_id', user.id).maybeSingle()
-  if (existing) {
-    await service.from('office_members').upsert({ workspace_id: existing.id, user_id: user.id, email: cleanEmail(user.email) || `${user.id}@local.invalid`, display_name: displayFromUser(user), role: ROLE_ADMIN, status: 'active', permissions: DEFAULT_PERMISSIONS.admin, joined_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'workspace_id,user_id' })
-    return existing
-  }
-
-  const { data: legacy } = await service.from('office_snapshots').select('payload,app_version,created_at,updated_at').eq('user_id', user.id).maybeSingle()
-  const configured = legacy?.payload?.med_configuracoes || {}
-  const workspaceName = String(configured.office || user.user_metadata?.office || 'Meu Escritório').trim() || 'Meu Escritório'
-  const { data: workspace, error: workspaceError } = await service.from('office_workspaces').insert({ name: workspaceName, owner_user_id: user.id }).select('*').single()
-  if (workspaceError) throw workspaceError
-  await service.from('office_members').insert({ workspace_id: workspace.id, user_id: user.id, email: cleanEmail(user.email) || `${user.id}@local.invalid`, display_name: displayFromUser(user), role: ROLE_ADMIN, status: 'active', permissions: DEFAULT_PERMISSIONS.admin, joined_at: new Date().toISOString() })
-  await service.from('office_workspace_snapshots').insert({ workspace_id: workspace.id, payload: legacy?.payload || {}, app_version: legacy?.app_version || '11.1', version: 1, updated_by: user.id, created_at: legacy?.created_at || new Date().toISOString(), updated_at: legacy?.updated_at || new Date().toISOString() })
-  await service.from('office_user_workspace_preferences').upsert({ user_id: user.id, active_workspace_id: workspace.id, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
-  return workspace
-}
+// V15.2 emergency gate: workspace creation is a platform-admin operation.
+// No user_metadata, frontend input, or missing membership can create an office.
+class WorkspaceAccessDenied extends Error {}
 
 async function activeMemberships(service: any, user: any) {
   await claimInvites(service, user)
   let { data, error } = await service.from('office_members').select('*,office_workspaces(id,name,owner_user_id,created_at,updated_at)').eq('user_id', user.id).eq('status', 'active')
   if (error) throw error
-  if (!data?.length) {
-    await provisionWorkspace(service, user)
-    const retry = await service.from('office_members').select('*,office_workspaces(id,name,owner_user_id,created_at,updated_at)').eq('user_id', user.id).eq('status', 'active')
-    if (retry.error) throw retry.error
-    data = retry.data || []
-  }
+  if (!data?.length) throw new WorkspaceAccessDenied('Nenhum escritório autorizado. Solicite acesso ao administrador da plataforma.')
   return data || []
 }
 
 async function chooseMembership(service: any, user: any, memberships: any[], requestedWorkspaceId = '') {
   let selected = requestedWorkspaceId ? memberships.find(item => String(item.workspace_id) === String(requestedWorkspaceId)) : null
+  if (requestedWorkspaceId && !selected) throw new WorkspaceAccessDenied('Você não possui acesso a este escritório.')
   if (!selected) {
     const { data: pref } = await service.from('office_user_workspace_preferences').select('active_workspace_id').eq('user_id', user.id).maybeSingle()
     if (pref?.active_workspace_id) selected = memberships.find(item => String(item.workspace_id) === String(pref.active_workspace_id))
@@ -364,6 +349,7 @@ Deno.serve(async (req: Request) => {
     if (action === 'audit') return json(await listAudit(service, user, body))
     return json({ error: 'unknown_action' }, 400)
   } catch (error) {
+    if (error instanceof WorkspaceAccessDenied) return json({ error: 'workspace_forbidden', message: error.message }, 403)
     console.error('office-workspace failed', action, (error as Error)?.message || String(error))
     return json({ error: 'workspace_error', message: (error as Error)?.message || 'Falha ao processar o escritório.' }, 400)
   }

@@ -24,7 +24,7 @@ async function authenticatedUser(req: Request) {
   if (!token || !publishableKey) return null
   const client = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } })
   const { data, error } = await client.auth.getUser(token)
-  return error ? null : data.user
+  return error || !data.user || data.user.is_anonymous === true || data.user.app_metadata?.portal_only === true ? null : data.user
 }
 
 async function cleanupUserData(userId: string) {
