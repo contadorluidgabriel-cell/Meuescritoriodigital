@@ -330,6 +330,25 @@ await check('portal V15.7 dashboard, finance filters, company and navigation at 
   await portal.screenshot({path:'audit-screenshots/portal-home-v157-'+w+'.png',fullPage:true})
  }
 })
+await check('portal V15.7.1 refined visual hierarchy and responsive controls',async()=>{
+ for(const w of [320,390,768,1440]){
+  await portal.setViewportSize({width:w,height:844})
+  await portal.evaluate(()=>location.hash='home')
+  await portal.getByRole('heading',{name:'Alfa Empresarial LTDA',exact:true}).waitFor()
+  assert(await portal.locator('.demo-notice').isVisible(),'demo marker missing')
+  assert(await portal.locator('.home-metrics .summary-tile').count()===2,'summary actions missing')
+  assert(await portal.locator('.shortcuts .shortcut').count()===4,'shortcuts missing')
+  assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'refined home overflow '+w)
+  const nav=portal.locator('#navigation')
+  if(w<768){assert(await portal.getByRole('link',{name:'Mais opções',exact:true}).isVisible(),'mobile menu missing');assert(await nav.locator('.nav-item:visible').count()===5,'mobile navigation count')}
+  else{assert(await nav.locator('.nav-item:visible').count()===8,'desktop navigation count');assert(await portal.locator('.nav-group-label').isVisible(),'desktop group missing')}
+  await portal.screenshot({path:'audit-screenshots/portal-refined-'+w+'.png',fullPage:true})
+  await nav.getByRole('link',{name:'Financeiro',exact:true}).click()
+  await portal.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(await portal.locator('.charge-card').count()>0,'charge layout missing')
+  assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'refined finance overflow '+w)
+ }
+})
 await check('portal authentication preview never accepts credentials or calls external services',async()=>{
  const calls=[];const page=await browser.newPage({viewport:{width:320,height:720}})
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))calls.push(r.url())})
