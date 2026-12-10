@@ -1,0 +1,2 @@
+import {readFileSync,writeFileSync} from 'node:fs'
+export function applyPlatformAdminV154(root){const p=root+'src/App.jsx';let s=readFileSync(p,'utf8');if(s.includes('MED_PLATFORM_ADMIN_V154'))return;const lines=s.split('\n');const i=lines.findIndex(l=>l.includes('<AppTopbar '));if(i<0)throw Error('Platform admin insertion missing');lines.splice(i+1,0,'    <PlatformAdmin key={session?.user?.id||"none"} session={session} />');writeFileSync(p,"// MED_PLATFORM_ADMIN_V154\nimport PlatformAdmin from './components/PlatformAdmin.jsx'\n"+lines.join('\n'))}
