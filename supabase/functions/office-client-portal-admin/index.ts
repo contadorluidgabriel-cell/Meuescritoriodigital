@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  try{
   const url=Deno.env.get('SUPABASE_URL')!,secret=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,anon=JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')||'{}').default||Deno.env.get('SUPABASE_ANON_KEY')!
   const db=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}}),mail=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}})
-  const token=(req.headers.get('Authorization')||'').match(/^Bearer (.+)$/i)?.[1]
+  const token=(req.headers.get('Authorization')||'').match(/^Bearer ([^\s]+)$/i)?.[1]
   if(!token)return reply({error:'Sessão inválida.'},401)
   const {data:{user},error:ue}=await db.auth.getUser(token)
   if(ue||!user||isPortalUser(user))return reply({error:'Acesso não autorizado.'},403)
@@ -43,7 +43,7 @@ Deno.serve(async req=>{
   if(existing?.status==='active'&&existing.email!==email)return reply({error:'Revogue o acesso atual antes de trocar o e-mail.'},409)
   if(input.action==='resend'&&existing?.status!=='active')return reply({error:'Nenhum acesso ativo.'},409)
   // Reject email reserved for an internal member, even when not yet accepted.
-  const {data:internal,error:ie}=await db.from('office_members').select('id').ilike('email',email.replace(/[\\%_]/g,'\\let uid=existing?.email===email?existing.user_id:null')).limit(1);if(ie)throw ie
+  const {data:internal,error:ie}=await db.from('office_members').select('id').ilike('email',email.replace(/[\\%_]/g, ch=>'\\'+ch)).limit(1);if(ie)throw ie
   if(internal?.length)return reply({error:'Este e-mail está reservado para acesso interno.'},409)
   let uid=existing?.email===email?existing.user_id:null
   if(!uid){

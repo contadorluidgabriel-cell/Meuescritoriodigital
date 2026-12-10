@@ -9,7 +9,7 @@ Deno.serve(async req=>{
  // Separate gate for account access; real portal projection remains independently disabled.
  if(Deno.env.get('CLIENT_PORTAL_AUTH_ENABLED')!=='true')return reply({error:'Acesso ainda não liberado.'},503)
  try{
-  const token=(req.headers.get('Authorization')||'').match(/^Bearer ([^\\s]+)$/i)?.[1]
+  const token=(req.headers.get('Authorization')||'').match(/^Bearer ([^\s]+)$/i)?.[1]
   if(!token)return reply({error:'Sessão inválida.'},401)
   const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}})
   const {data:{user},error}=await db.auth.getUser(token)

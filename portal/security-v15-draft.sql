@@ -5,8 +5,9 @@ create schema if not exists portal_security;
 revoke all on schema portal_security from public,anon,authenticated;
 create or replace function portal_security.reject_external_identity()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare external_id uuid;
-declare external_email text;
+declare
+ external_id uuid;
+ external_email text;
 begin
  if tg_table_name='office_workspaces' then external_id:=new.owner_user_id;
  else external_id:=new.user_id;
