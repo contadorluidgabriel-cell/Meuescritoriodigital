@@ -276,7 +276,7 @@ await check('standalone portal demo: navigation and mobile agenda isolation',asy
  await portal.goto('http://127.0.0.1:4179/portal/index.html')
  await portal.getByRole('heading',{name:'Alfa Empresarial LTDA',exact:true}).waitFor()
  await portal.getByRole('link',{name:'Consultar financeiro',exact:true}).click()
- await portal.getByText('R$ 150,00',{exact:true}).waitFor()
+ await portal.getByText('R$ 150,00',{exact:true}).first().waitFor()
  await portal.locator('#navigation').getByRole('link',{name:'Meus serviços',exact:true}).click()
  assert(await portal.getByRole('progressbar').getAttribute('aria-valuenow')==='60','demo progress missing')
  await portal.locator('#navigation').getByRole('link',{name:'Documentos',exact:true}).click()
@@ -300,6 +300,35 @@ await check('standalone portal demo: navigation and mobile agenda isolation',asy
   await portal.screenshot({path:'audit-screenshots/portal-agenda-'+w+'.png',fullPage:true})
  }
  assert(external.length===0,'demo made external requests')
+})
+await check('portal V15.7 dashboard, finance filters, company and navigation at all widths',async()=>{
+ await portal.setViewportSize({width:390,height:844})
+ await portal.locator('#navigation').getByRole('link',{name:'Início',exact:true}).click()
+ await portal.getByRole('heading',{name:'Alfa Empresarial LTDA',exact:true}).waitFor()
+ assert(await portal.getByText('HONORÁRIOS EM ABERTO',{exact:true}).count()===1,'home summary absent')
+ await portal.locator('#navigation').getByRole('link',{name:'Financeiro',exact:true}).click()
+ await portal.getByRole('button',{name:'Quitadas',exact:true}).click()
+ assert(await portal.getByText('Quitado',{exact:true}).count()===1,'paid filter missing')
+ assert(await portal.getByText('Parcial',{exact:true}).count()===0,'paid filter includes open')
+ await portal.getByText('Histórico de pagamentos',{exact:true}).click()
+ assert(await portal.locator('details[open]').count()===1,'payment history did not expand')
+ await portal.getByRole('button',{name:'Em aberto',exact:true}).click()
+ assert(await portal.getByText('Parcial',{exact:true}).count()===1,'open filter missing')
+ assert(await portal.getByText('Quitado',{exact:true}).count()===0,'open filter includes paid')
+ await portal.getByRole('link',{name:'Mais opções',exact:true}).click()
+ await portal.getByRole('link',{name:'Minha empresa Dados cadastrais'}).click()
+ await portal.getByRole('heading',{name:'Minha empresa',exact:true}).waitFor()
+ assert(await portal.getByText('Cadastro fictício, somente leitura.',{exact:false}).count()===1,'company scope missing')
+ for(const w of [320,390,768,1440]){
+  await portal.setViewportSize({width:w,height:900})
+  for(const id of ['home','finance','company','requests','notices','documents','services']){
+   await portal.evaluate(id=>location.hash=id,id)
+   await portal.waitForTimeout(60)
+   assert(await portal.evaluate(()=>document.documentElement.scrollWidth)<=w+1,'overflow '+id+' '+w)
+  }
+  await portal.evaluate(()=>location.hash='home');await portal.waitForTimeout(80)
+  await portal.screenshot({path:'audit-screenshots/portal-home-v157-'+w+'.png',fullPage:true})
+ }
 })
 await check('portal authentication preview never accepts credentials or calls external services',async()=>{
  const calls=[];const page=await browser.newPage({viewport:{width:320,height:720}})
