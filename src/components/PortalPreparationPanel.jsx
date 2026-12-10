@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useState,cloneElement,useId} from 'react'
 import {readPreparation,directObligationChoices,preparedObligations,preparationAgenda,preparationReminders,documentCategories,requestCategories,requestStatuses} from '../lib/portalPreparation.js'
 import {shiftMonth,monthLabel} from '../../portal/agenda.mjs'
 import {uid} from '../lib/storage.js'
@@ -6,7 +6,7 @@ const format=v=>v?v.split('-').reverse().join('/'):'Não informado'
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const labels={documents:'Documento',obligations:'Obrigação',requests:'Pendência',notices:'Comunicado'}
 const empty={title:'',body:'',category:'',competence:'',sourceId:'',due:'',date:'',status:'Pendente'}
-function Field({label,children}){return <label className="client-field"><span>{label}</span>{children}</label>}
+function Field({label,children}){const id=useId();return <label className="client-field" htmlFor={id}><span>{label}</span>{cloneElement(children,{id,"aria-label":label})}</label>}
 function DraftEditor({kind,items,onChange,choices=[]}){
  const [form,setForm]=useState(empty),[editing,setEditing]=useState(''),[message,setMessage]=useState(''),[category,setCategory]=useState(''),[period,setPeriod]=useState('')
  const set=(key,value)=>setForm(v=>({...v,[key]:value}))
