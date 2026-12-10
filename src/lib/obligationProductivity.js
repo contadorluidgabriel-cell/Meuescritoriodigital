@@ -1,12 +1,15 @@
 import { today } from './storage.js'
-const integer = value => Math.max(0, Math.trunc(Number(value) || 0))
+const integer = value => Number.isFinite(Number(value)) ? Math.max(0,Math.trunc(Number(value))) : 0
+const ignored=link=>String(link?.status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()==='nao se aplica'
+const legacyClosed=link=>link?.quantidadeConcluida==null && (link?.fechado||link?.status==='Concluída')
+export function signedProductionOn(link={},day=''){return (Array.isArray(link.historicoProducao)?link.historicoProducao:[]).filter(r=>isoDay(r?.data)===isoDay(day)).reduce((sum,r)=>sum+(Number.isFinite(Number(r?.quantidade))?Math.trunc(Number(r.quantidade)):0),0)}
 const isoDay = value => String(value || '').slice(0, 10)
 
 function parseDay(value) {
   const day = isoDay(value)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
   const date = new Date(day + 'T12:00:00')
-  return Number.isNaN(date.getTime()) ? null : date
+  return Number.isNaN(date.getTime()) || formatIso(date)!==day ? null : date
 }
 
 function formatIso(date) {
@@ -20,7 +23,7 @@ export function calendarDaysInclusive(from, to) {
   const start = parseDay(from)
   const end = parseDay(to)
   if (!start || !end || start > end) return 0
-  const diff = Math.floor((end.getTime() - start.getTime()) / 86400000)
+  const diff = Math.round((Date.UTC(end.getFullYear(),end.getMonth(),end.getDate()) - Date.UTC(start.getFullYear(),start.getMonth(),start.getDate())) / 86400000)
   return diff + 1
 }
 
@@ -35,9 +38,7 @@ export function businessDaysInclusive(from, to) {
 
 export function productionDoneOn(link = {}, day = '') {
   const target = isoDay(day)
-  return Math.max(0, (link.historicoProducao || [])
-    .filter(item => isoDay(item?.data) === target)
-    .reduce((sum, item) => sum + Number(item?.quantidade || 0), 0))
+  return Math.max(0,signedProductionOn(link,target))
 }
 
 export function addCalendarDays(from, amount = 0) {
@@ -73,12 +74,14 @@ function historyPace(link = {}, day = '') {
 }
 
 export function linkProductivity(link = {}, due = '', day = today()) {
-  const total = integer(link.quantidadePessoas)
-  const completed = Math.min(total, integer(link.quantidadeConcluida))
+  const total = ignored(link)?0:integer(link.quantidadePessoas)
+  const completed = legacyClosed(link)?total:Math.min(total, integer(link.quantidadeConcluida))
   const pending = Math.max(0, total - completed)
-  const dueDay = isoDay(due || link.vencimento)
+  const rawDue=isoDay(due || link.vencimento)
+  const dueDay=parseDay(rawDue)?rawDue:''
   const currentDay = isoDay(day)
-  const doneToday = productionDoneOn(link, currentDay)
+  const doneToday = ignored(link)?0:productionDoneOn(link, currentDay)
+  const pendingAtStart=Math.max(0,Math.min(total,pending+signedProductionOn(link,currentDay)))
   const pace = historyPace(link, currentDay)
 
   if (!total) return {
@@ -102,7 +105,9 @@ export function linkProductivity(link = {}, due = '', day = today()) {
       : pending
   // A meta personalizada não substitui o ritmo necessário recalculado pelo prazo.
   const savedDailyGoal = integer(link.metaDiariaPersonalizada)
-  const dailyGoal = completedAll ? 0 : savedDailyGoal > 0 ? savedDailyGoal : requiredPerDay
+  // The daily target uses the opening balance; the live pace uses the remaining balance.
+  const suggestedDailyGoal=daysRemaining>0?Math.ceil(pendingAtStart/daysRemaining):pendingAtStart
+  const dailyGoal=Math.min(pendingAtStart,savedDailyGoal>0?savedDailyGoal:suggestedDailyGoal)
   const goalIsCustom = savedDailyGoal > 0
   const goalBelowRequired = !completedAll && goalIsCustom && dailyGoal < requiredPerDay
 
@@ -129,9 +134,9 @@ export function linkProductivity(link = {}, due = '', day = today()) {
     dailyGoal,
     goalIsCustom,
     goalBelowRequired,
-    suggestedDailyGoal: requiredPerDay,
+    suggestedDailyGoal,
     doneToday,
-    remainingToday: Math.max(0, dailyGoal - doneToday),
+    remainingToday: Math.min(pending,Math.max(0,dailyGoal - signedProductionOn(link,currentDay))),
     todayAvailable: true,
     overdue,
     completedAll,
@@ -146,20 +151,20 @@ export function linkProductivity(link = {}, due = '', day = today()) {
 
 export function obligationProductivity(obligation = {}, day = today()) {
   const links = Array.isArray(obligation.clientes) ? obligation.clientes : []
-  const rows = links.map(link => linkProductivity(link, link.vencimento || obligation.vencimento || '', day))
+  const rows = links.filter(link=>!ignored(link)&&integer(link.quantidadePessoas)>0).map(link => linkProductivity(link, link.vencimento || obligation.vencimento || '', day))
   const active = rows.filter(row => !row.completedAll)
   const total = rows.reduce((sum, row) => sum + row.total, 0)
   const completed = rows.reduce((sum, row) => sum + row.completed, 0)
   const pending = rows.reduce((sum, row) => sum + row.pending, 0)
   const doneToday = rows.reduce((sum, row) => sum + row.doneToday, 0)
   const requiredToday = active.reduce((sum, row) => sum + row.requiredPerDay, 0)
-  const dailyGoalToday = active.reduce((sum, row) => sum + row.dailyGoal, 0)
+  const dailyGoalToday = rows.reduce((sum, row) => sum + row.dailyGoal, 0)
   const goalBelowRequired = active.some(row => row.goalBelowRequired)
   const nextRequiredPerDay = requiredToday
   const remainingToday = active.reduce((sum, row) => sum + row.remainingToday, 0)
   const dueDays = active.map(row => row.due).filter(Boolean)
   const sameDue = dueDays.length > 0 && new Set(dueDays).size === 1
-  const daysRemaining = sameDue ? active[0]?.daysRemaining || 0 : null
+  const daysRemaining = sameDue && active.every(row=>row.due) ? active[0]?.daysRemaining || 0 : null
   return {
     total,
     completed,
@@ -202,10 +207,13 @@ export function appendProductionHistory(link = {}, previousCompleted = 0, nextCo
 export function productionHistorySummary(link = {}) {
   const history = Array.isArray(link.historicoProducao) ? link.historicoProducao : []
   const positiveDays = history.filter(item => Number(item.quantidade || 0) > 0)
-  const produced = positiveDays.reduce((sum, item) => sum + Number(item.quantidade || 0), 0)
+  const grossProduced = positiveDays.reduce((sum, item) => sum + Number(item.quantidade || 0), 0)
+  const produced=history.reduce((sum,item)=>sum+(Number.isFinite(Number(item.quantidade))?Number(item.quantidade):0),0)
   return {
     days: positiveDays.length,
     produced,
+    grossProduced,
+    corrections:produced-grossProduced,
     averagePerProductionDay: positiveDays.length ? Math.round(produced / positiveDays.length) : 0,
   }
 }

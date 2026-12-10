@@ -136,7 +136,7 @@ export function collectOperationalWork(office = {}, { day = today(), includeDone
     ;(obligation.clientes || []).forEach(link => {
       const done = obligationDone(link)
       if (!includeDone && done) return
-      const due = String(link.vencimento || '')
+      const due = String(link.vencimento || obligation.vencimento || '')
       const days = due ? daysBetween(day, due) : null
       const score = dueScore(days)
       items.push({

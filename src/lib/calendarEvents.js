@@ -39,13 +39,14 @@ export function collectCalendarEvents(office) {
 
   ;(office.obligations || []).forEach(obligation => {
     ;(obligation.clientes || []).forEach(link => {
-      if (!link.vencimento) return
+      const due=link.vencimento||obligation.vencimento
+      if (!due) return
       const id = String(link.clienteId || '')
       const entityType = link.entityType === 'linkedCompany' || link.entidadeTipo === 'terceirizado' || (!clients.has(id) && linkedCompanies.has(id)) ? 'linkedCompany' : 'client'
       const linkClient = entityType === 'linkedCompany' ? linkedCompanies.get(id) || 'CNPJ terceirizado' : clients.get(id) || 'Cliente'
       events.push({
         key: `obligation|${obligation.id}|${id}`,
-        date: link.vencimento,
+        date: due,
         label: `Obrigação · ${obligation.nome || 'Sem nome'} · ${linkClient}`,
         type: 'obligation',
         id: String(obligation.id),

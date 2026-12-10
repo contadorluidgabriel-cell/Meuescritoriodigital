@@ -46,7 +46,7 @@ export function flattenObligationDeadlines(obligations = []) {
       categoria: obligation.categoria || 'Outros',
       terceirizado: entityType === 'linkedCompany' || Boolean(obligation.terceirizado),
       terceiroNome: obligation.terceiroNome || '',
-      vencimento: link.vencimento || '',
+      vencimento: link.vencimento || obligation.vencimento || '',
       status: link.status || 'Pendente',
       concluidoEm: link.concluidoEm || '',
       observacao: link.observacao || '',
