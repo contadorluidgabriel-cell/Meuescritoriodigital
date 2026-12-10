@@ -138,6 +138,17 @@ await pr.close()
 
 const cl=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
 cl.setDefaultTimeout(4500)
+let portalDraftFixture=null,portalDraftCalls=[]
+await cl.route('**/rest/v1/rpc/med_portal_draft',async route=>{
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}
+ if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers,body:''})
+ const b=route.request().postDataJSON();portalDraftCalls.push(b)
+ if(b.p_workspace!=='audit-workspace'||b.p_client!=='audit-client')return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
+ if(b.p_action==='save')portalDraftFixture={email:b.p_email,status:'draft',permissions:b.p_permissions}
+ if(b.p_action==='revoke')portalDraftFixture={...portalDraftFixture,status:'revoked',permissions:{finance:false,services:false,documents:false,notices:false}}
+ return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({grant:portalDraftFixture,dataEnabled:false})})
+})
+
 await cl.goto('http://127.0.0.1:4179/audit.html')
 async function openClient(){await cl.getByRole('button',{name:'clients',exact:true}).click();await cl.getByRole('button',{name:'Abrir',exact:true}).first().click();await cl.getByRole('region',{name:'Central do Cliente'}).waitFor()}
 async function closeClient(){await cl.getByRole('button',{name:'Voltar à lista de clientes'}).click()}
@@ -233,9 +244,16 @@ await check('owner can save portal draft without enabling access',async()=>{
  await closeClient()
  await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
  await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
+ await center.getByText('Vínculo preparado',{exact:true}).waitFor()
  assert(await center.getByLabel('E-mail de acesso').inputValue()==='cliente@example.test','draft email did not persist')
+ assert(portalDraftCalls.some(b=>b.p_action==='save'&&b.p_permissions.finance===true),'secure RPC save missing')
  assert(await center.getByLabel('Financeiro e cobranças').isChecked(),'draft permissions missing')
  assert(await center.getByText('Desativado',{exact:true}).count()===1,'draft must stay disabled')
+ cl.once('dialog',d=>d.accept())
+ await center.getByRole('button',{name:'Cancelar vínculo',exact:true}).click()
+ await center.getByText('Vínculo cancelado. Nenhum acesso foi liberado.',{exact:true}).waitFor()
+ assert(portalDraftCalls.some(b=>b.p_action==='revoke'),'secure RPC revocation missing')
+ assert(!(await center.getByLabel('Financeiro e cobranças').isChecked()),'permissions must be cleared')
  await closeClient()
 })
 await cl.close()
