@@ -49,6 +49,7 @@ async function authenticatedUser(service: any, req: Request) {
 }
 
 async function claimInvites(service: any, user: any) {
+  if (user?.app_metadata?.portal_only === true) throw new Error('Acesso não autorizado.')
   const email = cleanEmail(user.email)
   if (!email) return
   const { data: invited } = await service.from('office_members').select('id,workspace_id,user_id,email,status').eq('email', email).eq('status', 'invited')
@@ -59,6 +60,7 @@ async function claimInvites(service: any, user: any) {
 }
 
 async function provisionWorkspace(service: any, user: any) {
+  if (user?.app_metadata?.portal_only === true) throw new Error('Acesso não autorizado.')
   const { data: existing } = await service.from('office_workspaces').select('*').eq('owner_user_id', user.id).maybeSingle()
   if (existing) {
     await service.from('office_members').upsert({ workspace_id: existing.id, user_id: user.id, email: cleanEmail(user.email) || `${user.id}@local.invalid`, display_name: displayFromUser(user), role: ROLE_ADMIN, status: 'active', permissions: DEFAULT_PERMISSIONS.admin, joined_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'workspace_id,user_id' })
@@ -276,6 +278,7 @@ async function inviteMember(service: any, user: any, body: any) {
   let emailNote = ''
   try {
     const invited = await service.auth.admin.inviteUserByEmail(email, { redirectTo: `${APP_URL}/?invite=1`, data: { office_workspace_id: context.selected.workspace_id, office_role: role } })
+    if (invited.data?.user?.app_metadata?.portal_only === true) throw new Error('Esta conta pertence ao Portal do Cliente.')
     if (invited.data?.user?.id) {
       await service.from('office_members').update({ user_id: invited.data.user.id, updated_at: new Date().toISOString() }).eq('id', member.id)
       member.user_id = invited.data.user.id

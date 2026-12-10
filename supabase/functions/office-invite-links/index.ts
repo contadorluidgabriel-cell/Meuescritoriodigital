@@ -170,15 +170,18 @@ Deno.serve(async (req: Request) => {
 
       if (userId) {
         const { data: existingById, error: byIdError } = await service.auth.admin.getUserById(userId)
+        if (existingById?.user?.app_metadata?.portal_only === true) return json({ error: 'account_type_conflict', message: 'Esta conta pertence ao Portal do Cliente.' }, 409)
         if (byIdError || !existingById?.user || cleanEmail(existingById.user.email) !== email) return json({ error: 'account_mismatch', message: 'O usuário vinculado a este convite não corresponde ao e-mail esperado.' }, 409)
         const { error: updateAuthError } = await service.auth.admin.updateUserById(userId, { password, email_confirm: true, user_metadata: { ...(existingById.user.user_metadata || {}), full_name: loaded.member.display_name || existingById.user.user_metadata?.full_name || '' } })
         if (updateAuthError) throw updateAuthError
       } else {
         const existing = await findUserByEmail(service, email)
         if (existing) {
+          if (existing.app_metadata?.portal_only === true) return json({ error: 'account_type_conflict', message: 'Esta conta pertence ao Portal do Cliente.' }, 409)
           const loginClient = createClient(supabaseUrl, anonKey || serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
           const { data: signed, error: signError } = await loginClient.auth.signInWithPassword({ email, password })
           if (signError || !signed?.user) return json({ error: 'existing_account', message: 'Já existe uma conta com este e-mail. Informe a senha atual dessa conta para aceitar o convite.' }, 400)
+          if (signed.user.app_metadata?.portal_only === true) return json({ error: 'account_type_conflict', message: 'Esta conta pertence ao Portal do Cliente.' }, 409)
           userId = signed.user.id
         } else {
           const { data: created, error: createError } = await service.auth.admin.createUser({

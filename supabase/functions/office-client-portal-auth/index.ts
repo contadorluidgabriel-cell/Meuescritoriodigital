@@ -9,7 +9,7 @@ Deno.serve(async req=>{
  // Separate gate for account access; real portal projection remains independently disabled.
  if(Deno.env.get('CLIENT_PORTAL_AUTH_ENABLED')!=='true')return reply({error:'Acesso ainda não liberado.'},503)
  try{
-  const token=(req.headers.get('Authorization')||'').match(/^Bearer (.+)$/i)?.[1]
+  const token=(req.headers.get('Authorization')||'').match(/^Bearer ([^\\s]+)$/i)?.[1]
   if(!token)return reply({error:'Sessão inválida.'},401)
   const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}})
   const {data:{user},error}=await db.auth.getUser(token)
@@ -24,7 +24,10 @@ Deno.serve(async req=>{
    const client=rows.find((c:any)=>String(c.id)===g.client_id)
    if(matchesGrant(g,user,client))allowed.push(publicGrant(g))
   }
-  if(!allowed.length)return reply({error:'Acesso não autorizado.'},403)
-  return reply({ok:true,grants:allowed,dataEnabled:false})
+  // Re-read active grants after snapshot queries; a concurrent revocation must fail closed.
+  const {data:current,error:ce}=await db.from('client_portal_grants').select('workspace_id,client_id,user_id,email,status,permissions').eq('user_id',user.id).eq('status','active');if(ce)throw ce
+  const valid=allowed.flatMap(a=>{const g=(current||[]).find(g=>g.workspace_id===a.workspaceId&&g.client_id===a.clientId&&g.email.trim().toLowerCase()===user.email?.trim().toLowerCase());return g?[publicGrant(g)]:[]})
+  if(!valid.length)return reply({error:'Acesso não autorizado.'},403)
+  return reply({ok:true,grants:valid,dataEnabled:false})
  }catch{return reply({error:'Não foi possível validar a sessão.'},503)}
 })

@@ -42,6 +42,9 @@ Deno.serve(async req=>{
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return reply({error:'E-mail inválido.'},400)
   if(existing?.status==='active'&&existing.email!==email)return reply({error:'Revogue o acesso atual antes de trocar o e-mail.'},409)
   if(input.action==='resend'&&existing?.status!=='active')return reply({error:'Nenhum acesso ativo.'},409)
+  // Reject email reserved for an internal member, even when not yet accepted.
+  const {data:internal,error:ie}=await db.from('office_members').select('id').ilike('email',email.replace(/[\\%_]/g,'\\let uid=existing?.email===email?existing.user_id:null')).limit(1);if(ie)throw ie
+  if(internal?.length)return reply({error:'Este e-mail está reservado para acesso interno.'},409)
   let uid=existing?.email===email?existing.user_id:null
   if(!uid){
    // Reuse only a prior portal grant in this office, never convert an internal account.
@@ -55,6 +58,8 @@ Deno.serve(async req=>{
   }
   const {data:target,error:te}=await db.auth.admin.getUserById(uid)
   if(te||!isPortalUser(target.user)||emailKey(target.user?.email)!==email)return reply({error:'Identidade incompatível.'},409)
+  const [{data:member,error:memberError},{data:owned,error:ownedError},{data:crm,error:crmError}]=await Promise.all([db.from('office_members').select('id').eq('user_id',uid).limit(1),db.from('office_workspaces').select('id').eq('owner_user_id',uid).limit(1),db.from('crm_members').select('user_id').eq('user_id',uid).limit(1)]);if(memberError||ownedError||crmError)throw Error('membership check unavailable')
+  if(member?.length||owned?.length||crm?.length)return reply({error:'Conta vinculada a acesso interno.'},409)
   const record={workspace_id:workspaceId,client_id:clientId,user_id:uid,email,status:'active',permissions:input.action==='resend'?permissions(existing?.permissions):permissions(input.permissions),updated_at:new Date().toISOString()}
   if(input.action==='invite'){
    // Conditional update avoids replacing a grant modified concurrently; insert enforces unique client.
