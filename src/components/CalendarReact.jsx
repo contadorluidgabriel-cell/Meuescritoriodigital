@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { today } from '../lib/storage.js'
 import { collectCalendarEvents, monthGrid } from '../lib/calendarEvents.js'
+import MonthNavigator,{useMonthView} from './MonthNavigator.jsx'
+import {monthDate} from '../lib/monthNavigation.js'
 
 const weekdays = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM']
 const capitalizeFirst = value => value ? value.charAt(0).toUpperCase() + value.slice(1) : ''
@@ -27,10 +29,11 @@ function EventButton({ event, onOpen, currentDay, list = false }) {
 }
 
 export default function CalendarReact({ office, update, sync, onOpenEvent }) {
-  const [referenceDate, setReferenceDate] = useState(initialMonth)
+  const [selectedMonth,setSelectedMonth]=useMonthView('calendar',today().slice(0,7))
+  const referenceDate=useMemo(()=>monthDate(selectedMonth),[selectedMonth])
   const [mode, setModeState] = useState(() => office.ui?.calendarMode === 'list' ? 'list' : 'month')
   const currentDay = today()
-  const events = useMemo(() => collectCalendarEvents(office), [office.clients, office.obligations, office.processes, office.tasks])
+  const events = useMemo(() => collectCalendarEvents(office), [office.clients, office.linkedCompanies, office.obligations, office.processes, office.tasks])
   const monthPrefix = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}`
   const monthEvents = useMemo(() => events.filter(event => event.date.startsWith(monthPrefix)), [events, monthPrefix])
   const eventsByDate = useMemo(() => {
@@ -56,11 +59,7 @@ export default function CalendarReact({ office, update, sync, onOpenEvent }) {
           <button type="button" className={mode === 'month' ? 'active' : ''} onClick={() => setMode('month')}>Mês</button>
           <button type="button" className={mode === 'list' ? 'active' : ''} onClick={() => setMode('list')}>Lista</button>
         </div>
-        <div className="calendar-navigation">
-          <button type="button" onClick={() => setReferenceDate(current => moveMonth(current, -1))} aria-label="Mês anterior" title="Mês anterior">‹</button>
-          <button type="button" onClick={() => setReferenceDate(initialMonth())}>Hoje</button>
-          <button type="button" onClick={() => setReferenceDate(current => moveMonth(current, 1))} aria-label="Próximo mês" title="Próximo mês">›</button>
-        </div>
+        <MonthNavigator label="Mês do calendário" value={selectedMonth} onChange={setSelectedMonth}/>
       </div>
     </div>
 
