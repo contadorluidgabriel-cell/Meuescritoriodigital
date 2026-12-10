@@ -126,6 +126,8 @@ await check('process history is recorded after quick status and visible in detai
  await pr.getByRole('button',{name:'process-quick',exact:true}).click()
  await pr.getByRole('combobox',{name:/Status da etapa Conferir documentos/}).selectOption('Em andamento')
  await pr.getByRole('button',{name:'process-workspace',exact:true}).click()
+ // Explicitly select the dependency view: a step can be in execution at an external agency.
+ if(await pr.locator('.process-next-card').count()===0)await pr.getByRole('tab',{name:/Aguardando terceiros/}).click()
  await pr.locator('.process-next-card').first().waitFor()
  await pr.getByRole('button',{name:'Abrir',exact:true}).first().click()
  await pr.locator('.process-timeline summary').click()
