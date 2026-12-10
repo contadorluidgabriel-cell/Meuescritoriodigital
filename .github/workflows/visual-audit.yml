@@ -1,0 +1,41 @@
+name: MED browser regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'audit/**'
+      - 'audit.html'
+      - '.github/workflows/visual-audit.yml'
+      - 'vite.config.js'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable && corepack prepare pnpm@11.19.0 --activate
+      - run: node scripts/restore-lockfile.mjs && pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install isolated browser
+        run: |
+          npm install --prefix /tmp/med-audit playwright@1.51.1 --no-audit --no-fund
+          /tmp/med-audit/node_modules/.bin/playwright install --with-deps chromium
+      - name: Test real components with synthetic records
+        run: |
+          pnpm exec vite --config audit/vite.config.mjs > /tmp/med-vite.log 2>&1 &
+          ready=0
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:4179/audit.html > /dev/null; then ready=1; break; fi; sleep 1; done
+          if [ "$ready" != 1 ]; then cat /tmp/med-vite.log; exit 1; fi
+          node audit/browser.mjs || { cat /tmp/med-vite.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: med-browser-regression
+          path: audit-screenshots/
+          if-no-files-found: ignore

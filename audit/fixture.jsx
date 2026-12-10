@@ -1,0 +1,34 @@
+import React,{useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {defaults,today} from '../src/lib/storage.js'
+import FinancePlanning from '../src/components/FinancePlanning.jsx'
+import PartnerDeskReact from '../src/components/PartnerDeskReact.jsx'
+import TaskQuickExecution from '../src/components/TaskQuickExecution.jsx'
+import ObligationAccordionList from '../src/components/ObligationAccordionList.jsx'
+import '../src/styles.css'
+import '../src/legacy-host.css'
+import '../src/migration-shell.css'
+import '../src/login-enhancements.css'
+import '../src/clients-react.css'
+import '../src/tasks-react.css'
+import '../src/dashboard-react.css'
+import '../src/calendar-react.css'
+import '../src/obligations-react.css'
+import '../src/obligation-execution-fixes.css'
+import '../src/processes-react.css'
+import '../src/saas-system-v11.css'
+import '../src/mobile-saas-v11.css'
+import '../src/mobile-nav-fix.css'
+import '../src/client-mobile-fix.css'
+import '../src/third-party-work.css'
+import '../src/client-outsourcing.css'
+import '../src/visual-refresh-v13.css'
+import '../src/pwa-install.css'
+import '../src/modal-hardening.css'
+import '../src/finance-complete.css'
+const day=today(),month=day.slice(0,7)
+const client={id:'c',nome:'Cliente fictício para conferência de nomes longos e responsividade',perfilAtendimento:'Compartilhado',parceiroIds:['p'],relacionamento:'Recorrente',mensalidade:400,status:'Ativo'}
+const charge=id=>({id,clienteId:'c',descricao:'Serviço de regularização empresarial com descrição longa',competencia:month,vencimento:day,valor:400,status:'Parcial',compartilhado:true,parceiroIds:['p'],parceiroId:'p',compartilhadoRecebedor:'Escritorio',compartilhadoMinhaParte:200,compartilhadoParceiroParte:200,compartilhadoPartesParceiros:[{parceiroId:'p',valor:200}],compartilhadoAcertoStatus:'Pendente',pagamentos:[{id:'pay',data:day,valorRecebido:100,contaId:'a'}]})
+const initial={...structuredClone(defaults),clients:[client],partners:[{id:'p',nome:'Parceiro fictício com nome empresarial extenso para teste'}],finance:[charge('r1'),charge('r2')],financeAccounts:[{id:'a',nome:'Conta fictícia',saldoInicial:0}],financeConfig:{planningPolicies:[{start:month,fixed:0,variablePct:25,marketingPct:50}]},tasks:[{id:'t',titulo:'Conferência fictícia',status:'Pendente',quantitativo:true,quantidadeTotal:10,quantidadeConcluida:0,subtarefas:[{titulo:'Conferir documentos',concluida:false}]}],obligations:[{id:'o',nome:'Obrigação fictícia de longo nome para teste de largura',quantitativo:true,vencimento:day,clientes:[{clienteId:'c',quantidadePessoas:100,quantidadeConcluida:25,status:'Em andamento'}]}]}
+function App(){const [office,setOffice]=useState(initial),[view,setView]=useState('partners');function update(fn){setOffice(o=>{const n=structuredClone(o);fn(n);return n})}return <main id="audit-shell" style={{padding:12,maxWidth:'100%',minWidth:0}}><nav style={{display:'flex',gap:6,flexWrap:'wrap'}}>{['partners','planning','tasks','obligations'].map(v=><button key={v} onClick={()=>setView(v)}>{v}</button>)}</nav>{view==='partners'?<PartnerDeskReact office={office} update={update} onOpenReceivables={()=>{}}/>:view==='planning'?<FinancePlanning office={office} update={update}/>:view==='tasks'?<TaskQuickExecution task={office.tasks[0]} tasks={office.tasks} clients={office.clients} update={update}/>:<ObligationAccordionList office={office} rows={office.obligations} onOpenDetails={()=>{}} onEdit={()=>{}}/>}</main>}
+createRoot(document.getElementById('root')).render(<App/>)
