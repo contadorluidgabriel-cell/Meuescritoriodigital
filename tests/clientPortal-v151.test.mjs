@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {runPortalTests} from './portal-v151-harness.mjs';
+test('V15.1 mocked handler integration',async()=>{const sources=Object.fromEntries(['auth','admin','login'].map(n=>[n,readFileSync('supabase/functions/office-client-portal-'+n+'/index.ts','utf8')]));const checks=await runPortalTests(sources,readFileSync('supabase/functions/office-client-portal/access.mjs','utf8'));for(const c of checks)assert.equal(c.pass,true,c.name)});
