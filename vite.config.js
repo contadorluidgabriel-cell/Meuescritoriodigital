@@ -1,3 +1,4 @@
+import {applyClientV147} from './scripts/patch-client-v147.mjs'
 import {applyProcessV1462} from './scripts/patch-process-v1462.mjs'
 import {applyProcessV146} from './scripts/patch-process-v146.mjs'
 import { applyObligationV145 } from './scripts/patch-obligation-v145.mjs'
@@ -161,6 +162,7 @@ applyMonthNavigationV144(root)
 applyObligationV145(root)
 applyProcessV146(root)
 applyProcessV1462(root)
+applyClientV147(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {
