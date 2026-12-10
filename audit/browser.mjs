@@ -8,7 +8,7 @@ const assert=(v,msg)=>{if(!v)throw Error(msg)}
 for(const width of [1440,768,390,320]){
  const page=await browser.newPage({viewport:{width,height:900},timezoneId:'America/Belem'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'partners',exact:true}).waitFor()
- for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick']){
+ for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace','process-workspace','process-quick','clients']){
   await check(view+' '+width+'px layout',async()=>{await page.getByRole('button',{name:view,exact:true}).click();await page.waitForTimeout(150);await page.screenshot({path:'audit-screenshots/'+view+'-'+width+'.png',fullPage:true});const s=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert(s.scroll<=width+2,'horizontal page overflow '+JSON.stringify(s));assert(!errors.length,'runtime: '+errors.join('; '))})
  }
  await page.close()
@@ -120,7 +120,53 @@ await check('process module mobile editor opens without viewport overflow',async
  const rect=await modal.boundingBox()
  assert(rect.x>=-1&&rect.x+rect.width<=391,'process editor extends outside mobile viewport')
 })
+await check('process history is recorded after quick status and visible in details',async()=>{
+ const editor=pr.getByRole('dialog').first()
+ if(await editor.count()) {const close=editor.getByRole('button',{name:/Fechar|Cancelar/i}).first();if(await close.count())await close.click();else await pr.keyboard.press('Escape')}
+ await pr.getByRole('button',{name:'process-quick',exact:true}).click()
+ await pr.getByRole('combobox',{name:/Status da etapa Conferir documentos/}).selectOption('Em andamento')
+ await pr.getByRole('button',{name:'process-workspace',exact:true}).click()
+ // Explicitly select the dependency view: a step can be in execution at an external agency.
+ if(await pr.locator('.process-next-card').count()===0)await pr.getByRole('tab',{name:/Aguardando terceiros/}).click()
+ await pr.locator('.process-next-card').first().waitFor()
+ await pr.getByRole('button',{name:'Abrir',exact:true}).first().click()
+ await pr.locator('.process-timeline summary').click()
+ assert(await pr.locator('.process-timeline').innerText().then(t=>t.includes('Usuário de teste')&&t.includes('Em andamento')),'history missing after status change')
+ await pr.screenshot({path:'audit-screenshots/process-history-390.png'})
+})
 await pr.close()
+
+const cl=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
+cl.setDefaultTimeout(4500)
+await cl.goto('http://127.0.0.1:4179/audit.html')
+async function openClient(){await cl.getByRole('button',{name:'clients',exact:true}).click();await cl.getByRole('button',{name:'Abrir',exact:true}).first().click();await cl.getByRole('dialog').waitFor()}
+async function closeClient(){await cl.getByRole('dialog').getByRole('button',{name:'Fechar',exact:true}).click()}
+await check('client detail: partial payment and canceled cash are included, canceled balance excluded',async()=>{
+ await openClient()
+ await cl.getByRole('dialog').getByRole('button',{name:'Financeiro',exact:true}).click()
+ const values=await cl.locator('.overview-grid article').allTextContents()
+ const norm=v=>v.replace(/\s/g,'')
+ assert(values.some(v=>norm(v).includes('RecebidoR$150,00')),'received must include partial and canceled cash: '+JSON.stringify(values))
+ assert(values.some(v=>norm(v).includes('AreceberR$300,00')),'pending balance must exclude canceled charge')
+})
+await check('client detail: canceled process not included in active count',async()=>{
+ await cl.getByRole('dialog').getByRole('button',{name:'Visão geral',exact:true}).click()
+ const values=await cl.locator('.overview-grid article').allTextContents()
+ assert(values.some(v=>v.replace(/\s/g,'').includes('Processosativos1')),'expected 1 active process: '+JSON.stringify(values))
+})
+await check('client detail: obligation entity type isolates linked company with same ID',async()=>{
+ await cl.getByRole('dialog').getByRole('button',{name:'Obrigações',exact:true}).click()
+ assert(await cl.getByText('Obrigação direta sintética',{exact:true}).count()===1,'direct obligation missing')
+ assert(await cl.getByText('Obrigação terceirizada sintética',{exact:true}).count()===0,'linked company obligation leaked into direct client')
+})
+await check('client detail mobile dialog fits viewport',async()=>{
+ const dialog=cl.locator('.client-modal-card').first()
+ const rect=await dialog.boundingBox()
+ assert(rect&&rect.x>=-1&&rect.x+rect.width<=391,'client detail overflows viewport')
+ await cl.screenshot({path:'audit-screenshots/client-details-390.png'})
+})
+await cl.close()
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
