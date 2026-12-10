@@ -175,7 +175,7 @@ export const hasIndividualSettlements=charge=>individualSettlements(charge).some
 export const hasPostedSettlement=charge=>Boolean(charge?.compartilhadoAcertoPagamento)||hasIndividualSettlements(charge)
 export function settlementEntitlements(charge={},client={},through=''){
   if(!charge.compartilhado&&!(charge.origem==='recorrente'&&client.perfilAtendimento==='Compartilhado'))return []
-  const source=charge.cancelamentoDivisaoOriginal?{...charge,...charge.cancelamentoDivisaoOriginal}:charge
+  const source=charge.cancelamentoDivisaoOriginal&&charge.cancelamentoDivisaoConferir?{...charge,...charge.cancelamentoDivisaoOriginal}:charge
   const n=normalizeSharedCharge(source,client),split=sharedSplit(n)
   const total=cent(split.total)
   if(!total||cent(split.mine)+split.shares.reduce((s,r)=>s+cent(r.valor),0)!==total||n.compartilhadoRecebedor===RECEIVER_EACH)return []

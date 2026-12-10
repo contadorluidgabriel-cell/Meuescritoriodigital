@@ -104,7 +104,7 @@ export function planningMonth(office={},month,day,projectedBalances=null) {
     if(row.tipo==='entrada'){
       let own=amount
       if(row.sourceType==='receivable'&&charge){
-        const a=partnerAllocation(charge,client)
+        const a=partnerAllocation(charge,client,true)
         if(a.shared&&a.receiver==='Escritorio'&&a.total>0){const prior=cashByCharge.get(String(row.sourceId))||0;own=Math.round((prior+amount)*a.mine/a.total)-Math.round(prior*a.mine/a.total);partnerHeld+=amount-own;cashByCharge.set(String(row.sourceId),prior+amount)}
       }
       actual[typeOfIncome(charge||row,client)]+=own

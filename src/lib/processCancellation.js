@@ -98,7 +98,7 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
     let nextCharge = {
       ...charge,
       ...(payments.length?{pagamentos:payments,valorRecebido:paymentSummary(charge).receivedCash}:{}),
-      ...(originalSplit?{cancelamentoDivisaoOriginal:originalSplit}:{}),
+      ...(originalSplit?{cancelamentoDivisaoOriginal:originalSplit,cancelamentoDivisaoConferir:payments.length>0}:{}),
       cancelamentoValorOriginal: original,
       cancelamentoProcessoChave: cancellationKey,
       cancelamentoProcessoId: String(process.id || ''),
