@@ -63,16 +63,14 @@ Deno.serve(async (req: Request) => {
     { data: workspacePreferences, error: workspacePreferenceError },
     { data: memberships, error: membershipError },
     { data: subscriptions, error: subscriptionError },
-    { data: legacySnapshots, error: legacySnapshotError },
   ] = await Promise.all([
     supabase.from('office_user_workspace_preferences').select('user_id,active_workspace_id').in('user_id', userIds),
     supabase.from('office_members').select('user_id,workspace_id,role,partner_id,permissions,status').in('user_id', userIds).eq('status', 'active'),
     supabase.from('office_push_subscriptions').select('id,user_id,endpoint,p256dh,auth_key,enabled').in('user_id', userIds).eq('enabled', true),
-    supabase.from('office_snapshots').select('user_id,payload').in('user_id', userIds),
   ])
 
-  if (workspacePreferenceError || membershipError || subscriptionError || legacySnapshotError) {
-    console.error('push source query failed', workspacePreferenceError?.message || membershipError?.message || subscriptionError?.message || legacySnapshotError?.message)
+  if (workspacePreferenceError || membershipError || subscriptionError) {
+    console.error('push source query failed', workspacePreferenceError?.message || membershipError?.message || subscriptionError?.message)
     return json({ error: 'source_query_failed' }, 500)
   }
 
@@ -101,7 +99,6 @@ Deno.serve(async (req: Request) => {
   }
 
   const workspacePayloads = new Map((workspaceSnapshots || []).map(row => [String(row.workspace_id), row.payload || {}]))
-  const legacyByUser = new Map((legacySnapshots || []).map(row => [String(row.user_id), row.payload || {}]))
   const payloadByUser = new Map<string, any>()
   for (const userId of userIds) {
     const membership = selectedMembershipByUser.get(userId)
@@ -112,8 +109,7 @@ Deno.serve(async (req: Request) => {
         continue
       }
     }
-    const legacy = legacyByUser.get(userId)
-    if (legacy) payloadByUser.set(userId, legacy)
+    // No active membership or authorized snapshot: no delivery.
   }
 
   const subscriptionsByUser = new Map<string, any[]>()
@@ -146,6 +142,8 @@ Deno.serve(async (req: Request) => {
     if (!payloadSource) { skipped += 1; continue }
 
     const digest = buildOfficeDigest(payloadSource, item.type, item.localDate, item.preference)
+    // Shared devices and lock screens must not expose accounting data.
+    const notice = {title:'Meu Escritório Digital',body:'Você tem uma atualização. Acesse o MED para consultar.',tag:'med-private-update',url:'/?push=meu-dia',actions:[{action:'open-day',title:'Abrir MED'}]}
     const targets = subscriptionsByUser.get(userId) || []
 
     for (const subscription of targets) {
@@ -157,11 +155,11 @@ Deno.serve(async (req: Request) => {
         keys: { p256dh: subscription.p256dh, auth: subscription.auth_key },
       }
       const pushPayload = JSON.stringify({
-        title: digest.title,
-        body: digest.body,
-        tag: digest.tag,
-        url: digest.url,
-        actions: digest.actions || [],
+        title: notice.title,
+        body: notice.body,
+        tag: notice.tag,
+        url: notice.url,
+        actions: notice.actions,
         type: item.type,
       })
 
@@ -173,8 +171,8 @@ Deno.serve(async (req: Request) => {
           user_id: userId,
           notification_type: item.type,
           period_key: item.period,
-          title: digest.title,
-          body: digest.body,
+          title: notice.title,
+          body: notice.body,
         })
         if (insertError && insertError.code !== '23505') console.error('push log insert failed', insertError.message)
         delivered.add(deliveryKey)

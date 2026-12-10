@@ -34,7 +34,8 @@ self.addEventListener('notificationclick', event => {
     'open-tasks': '/?push=tarefas',
   }
   const path = actionTargets[event.action] || event.notification.data?.url || '/?push=meu-dia'
-  const target = new URL(path, self.location.origin).href
+  let target = new URL('/?push=meu-dia', self.location.origin).href
+  try { const url = new URL(path,self.location.origin); if(url.origin===self.location.origin)target=url.href } catch {}
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
     for (const client of windows) {
       try {
