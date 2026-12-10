@@ -1,35 +1,31 @@
 import {useEffect,useRef,useState} from 'react'
-import {supabase} from '../lib/supabase.js'
-const labels={finance:'Financeiro e cobranças',services:'Serviços autorizados',documents:'Documentos publicados',notices:'Comunicados'}
-const flags=value=>Object.fromEntries(Object.keys(labels).map(k=>[k,value?.[k]===true]))
+import {portalFlags,portalLabels,isPortalOwner,portalOwnerRequest,portalOfficeUrl} from '../lib/portalOwner.js'
+import {portalProjection} from '../../supabase/functions/office-client-portal/projection.js'
+import './portalOwner.css'
+const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+function Preview({data,onClose}){
+ const p=portalProjection(data)
+ const [tab,setTab]=useState('home')
+ const tabs=[['home','Início'],['finance','Financeiro'],['services','Serviços'],['documents','Documentos'],['notices','Comunicados']].filter(([key])=>key==='home'||p.permissions[key])
+ return <section className="med-portal-preview" aria-label="Visão do cliente"><header><div><small>PRÉVIA DO CONTADOR · SOMENTE LEITURA</small><h2>{p.client.name}</h2><p>Prévia das informações autorizadas. O cliente ainda não tem acesso.</p></div><button type="button" onClick={onClose}>Fechar visão</button></header><nav aria-label="Navegação da prévia">{tabs.map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</button>)}</nav>{tab==='home'?<div className="med-portal-metrics">{p.permissions.finance?<article><small>Saldo em aberto</small><strong>{money(p.finance.reduce((s,c)=>s+c.balance,0))}</strong></article>:null}{p.permissions.services?<article><small>Serviços publicados</small><strong>{p.services.length}</strong></article>:null}{p.permissions.documents?<article><small>Documentos disponíveis</small><strong>0</strong></article>:null}{p.permissions.notices?<article><small>Comunicados publicados</small><strong>{p.notices.length}</strong></article>:null}</div>:null}
+ {tab==='finance'?<div className="med-portal-records">{p.finance.map((c,i)=><article key={c.id||i}><b>{c.description}</b><small>{c.competence||'Competência não informada'} · {c.status}</small><span>Valor: {money(c.total)} · Recebido: {money(c.cash)}</span><strong>Saldo: {money(c.balance)}</strong></article>)}{!p.finance.length?<p>Nenhuma cobrança disponível.</p>:null}</div>:null}
+ {tab==='services'?<div className="med-portal-records">{p.services.map(s=><article key={s.id}><b>{s.title}</b><p>{s.description}</p><small>{s.status}{s.progress==null?'':' · '+s.progress+'%'}</small></article>)}{!p.services.length?<p>Nenhum serviço publicado.</p>:null}</div>:null}
+ {tab==='documents'?<p>Documentos externos ainda bloqueados até validação das permissões de arquivos.</p>:null}
+ {tab==='notices'?<div className="med-portal-records">{p.notices.map(n=><article key={n.id}><b>{n.title}</b><p>{n.body}</p></article>)}{!p.notices.length?<p>Nenhum comunicado publicado.</p>:null}</div>:null}</section>
+}
 export default function ClientPortalDraft({client,access}){
- const workspace=access?.workspace?.id||'',clientId=String(client.id||'')
- const owner=Boolean(workspace&&access?.workspace?.owner_user_id&&String(access.workspace.owner_user_id)===String(access?.membership?.user_id)&&access?.membership?.role==='admin'&&access?.membership?.status==='active')
- const stored=client.portalDraft||{},[email,setEmail]=useState(stored.email||client.email||''),[permissions,setPermissions]=useState(()=>flags(stored.permissions)),[notice,setNotice]=useState(''),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[grant,setGrant]=useState(null)
- const generation=useRef(0)
- async function request(action,extra={}){
-  const {data,error}=await supabase.rpc('med_portal_draft',{p_action:action,p_workspace:workspace,p_client:clientId,...extra})
-  if(error||!data||data.dataEnabled!==false||!Object.hasOwn(data,'grant'))throw Error('Não foi possível consultar ou salvar o vínculo.')
-  return data.grant
- }
- useEffect(()=>{
-  const ticket=++generation.current
-  setLoaded(false);setBusy(false);setGrant(null);setNotice('')
-  if(!owner)return
-  request('get').then(row=>{if(ticket!==generation.current)return;setGrant(row);setEmail(row?.email||stored.email||client.email||'');setPermissions(flags(row?.permissions||stored.permissions));setLoaded(true);if(!row&&stored.email)setNotice('Rascunho anterior encontrado. Salve para registrar o vínculo seguro no servidor.')}).catch(()=>{if(ticket===generation.current)setNotice('Não foi possível consultar o vínculo. Reabra a ficha para tentar novamente.')})
-  return()=>{generation.current++}
+ const workspace=access?.workspace?.id||'',clientId=String(client.id||''),owner=isPortalOwner(access)
+ const [data,setData]=useState(null),[permissions,setPermissions]=useState(()=>portalFlags()),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[preview,setPreview]=useState(null)
+ const generation=useRef(0),pending=useRef(false)
+ useEffect(()=>{const ticket=++generation.current;pending.current=false;setData(null);setBusy(false);setPreview(null);setNotice('');setPermissions(portalFlags());if(!owner)return
+ portalOwnerRequest(access,'get',clientId).then(r=>{if(ticket!==generation.current)return;setData(r);setPermissions(portalFlags(r.account?.permissions||r.legacyDraft||client.portalDraft?.permissions))}).catch(()=>{if(ticket===generation.current)setNotice('Não foi possível consultar o vínculo seguro. Reabra a ficha.')})
+ return()=>{generation.current++}
  },[workspace,clientId,owner,access?.membership?.user_id])
- async function save(){
-  if(!owner||!loaded||busy)return
-  const address=email.trim().toLowerCase()
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)||address.length>254){setNotice('Informe um e-mail válido.');return}
-  const ticket=generation.current;setBusy(true);setNotice('')
-  try{const row=await request('save',{p_email:address,p_permissions:permissions});if(ticket!==generation.current)return;if(row?.status!=='draft')throw Error('Resposta inválida');setGrant(row);setEmail(row.email);setPermissions(flags(row.permissions));setNotice('Rascunho registrado. Nenhum acesso foi liberado.')}catch{if(ticket===generation.current)setNotice('Não foi possível salvar. Confirme se o cliente está ativo e sincronizado.')}finally{if(ticket===generation.current)setBusy(false)}
+ async function act(action){if(!owner||!data||pending.current)return;if(action==='revoke'&&!window.confirm('Cancelar o vínculo preparado para este cliente?'))return
+ const ticket=generation.current;pending.current=true;setBusy(true);setNotice('');setPreview(null)
+ try{const r=await portalOwnerRequest(access,action,clientId,action==='prepare'?permissions:null);if(ticket!==generation.current)return;setData(r);setPermissions(portalFlags(r.account?.permissions));if(action==='preview'){if(!r.preview)throw Error('Prévia indisponível');setPreview(r.preview)}else setNotice(action==='prepare'?'Vínculo preparado. Nenhuma conta externa foi criada.':'Vínculo cancelado. Nenhum acesso foi liberado.')}catch{if(ticket===generation.current)setNotice('Não foi possível concluir a operação. Confira o cadastro e a sincronização.')}finally{if(ticket===generation.current){pending.current=false;setBusy(false)}}
  }
- async function revoke(){
-  if(!owner||!loaded||busy||!grant||!window.confirm('Cancelar o vínculo preparado para este cliente?'))return
-  const ticket=generation.current;setBusy(true);setNotice('')
-  try{const row=await request('revoke');if(ticket!==generation.current)return;setGrant(row);setPermissions(flags(row?.permissions));setNotice('Vínculo cancelado. Nenhum acesso foi liberado.')}catch{if(ticket===generation.current)setNotice('Não foi possível cancelar o vínculo.')}finally{if(ticket===generation.current)setBusy(false)}
- }
- return <section className="cc-panel"><header><h2>Portal do Cliente</h2><span className="cc-tag">Desativado</span></header><p>Prepare o vínculo individual no servidor. Nesta etapa não são criadas contas, enviados convites ou liberados dados reais.</p>{owner?<><p>{!loaded?'Consultando vínculo seguro…':grant?.status==='draft'?'Vínculo preparado':grant?.status==='revoked'?'Vínculo cancelado':'Sem vínculo registrado'}</p><label className="client-field"><span>E-mail de acesso</span><input type="email" maxLength={254} value={email} disabled={!loaded||busy||grant?.status==='active'} onChange={e=>{setEmail(e.target.value);setNotice('')}}/></label><div className="cc-list">{Object.entries(labels).map(([k,label])=><label key={k}><input type="checkbox" checked={permissions[k]} disabled={!loaded||busy||grant?.status==='active'} onChange={e=>{setPermissions(v=>({...v,[k]:e.target.checked}));setNotice('')}}/> {label}</label>)}</div><button type="button" disabled={!loaded||busy||grant?.status==='active'} onClick={save}>Salvar configuração em rascunho</button>{grant&&grant.status!=='revoked'?<button type="button" disabled={busy||!loaded} onClick={revoke}>Cancelar vínculo</button>:null}{notice?<p role="status">{notice}</p>:null}</>:<p>Somente o proprietário ativo do escritório pode preparar o acesso externo.</p>}<p>Ativação, convite e publicação permanecem bloqueados até a homologação de autenticação e isolamento.</p></section>
+ const account=data?.account,prepared=account?.status==='prepared'&&data?.eligible===true&&account.document===data.document,link=prepared?portalOfficeUrl(data.scope):''
+ async function copy(){if(!link)return;const ticket=generation.current;try{await navigator.clipboard.writeText(link);if(ticket===generation.current)setNotice('Endereço do portal copiado. Ainda não compartilhe com clientes: acesso externo desativado.')}catch{if(ticket===generation.current)setNotice('Selecione e copie o endereço exibido.')} }
+ return <section className="cc-panel med-portal-owner"><header><h2>Portal do Cliente</h2><span className="cc-tag">Desativado</span></header><p>Prepare o acesso individual por CPF/CNPJ, sem convite por e-mail. O login externo e a geração de senhas continuam bloqueados nesta etapa.</p>{owner?<><p>{!data?'Consultando vínculo seguro…':prepared?'Vínculo preparado':account?.status==='revoked'?'Vínculo cancelado':account?'Cadastro alterado — prepare novamente':'Sem vínculo registrado'}</p><label className="client-field"><span>CPF/CNPJ de acesso</span><input readOnly value={data?.document||''} placeholder="Documento do cadastro"/></label>{data&&!data.eligible?<p role="alert">Cliente inativo, documento ausente ou duplicado. Revise o cadastro.</p>:null}<div className="cc-list">{Object.entries(portalLabels).map(([k,label])=><label key={k}><input type="checkbox" checked={permissions[k]} disabled={!data?.eligible||busy} onChange={e=>{setPermissions(v=>({...v,[k]:e.target.checked}));setPreview(null)}}/> {label}</label>)}</div><div className="med-portal-actions"><button type="button" disabled={!data?.eligible||busy} onClick={()=>act('prepare')}>{prepared?'Atualizar permissões':'Preparar acesso'}</button>{prepared?<button type="button" disabled={busy} onClick={()=>act('preview')}>Visão do cliente</button>:null}{account?.status==='prepared'?<button type="button" disabled={busy} onClick={()=>act('revoke')}>Cancelar vínculo</button>:null}</div>{link?<div className="med-portal-link"><label className="client-field"><span>Endereço exclusivo do escritório — ainda não compartilhar</span><input readOnly value={link} onFocus={e=>e.target.select()}/></label><button type="button" onClick={copy}>Copiar endereço</button></div>:null}{notice?<p role="status">{notice}</p>:null}{preview?<Preview data={preview} onClose={()=>setPreview(null)}/>:null}</>:<p>Somente o proprietário ativo do escritório pode preparar o acesso externo.</p>}</section>
 }
