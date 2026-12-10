@@ -183,8 +183,10 @@ function legacyCompatibilityFile() {
     closeBundle() {
       const destination = fileURLToPath(new URL('./dist/legacy-v10-7.html', import.meta.url))
       mkdirSync(dirname(destination), { recursive: true })
-      const chunks = Array.from({ length: 10 }, (_, index) => readLegacyChunk(index))
-      writeFileSync(destination, decodePayload(chunks.join('')))
+      // Publish the already-patched file, never the original compressed legacy payload.
+      const patched = readFileSync(legacyFile, 'utf8')
+      if (!patched.includes('MED_TRUSTED_EMBED_AUTH_V1')) throw new Error('Legacy authentication bridge missing from production output')
+      writeFileSync(destination, patched)
     },
   }
 }
