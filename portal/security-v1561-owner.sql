@@ -34,6 +34,11 @@ create function med_security.portal_document_key(p_value text) returns text lang
 $$;
 revoke all on function med_security.portal_document_key(text) from public,anon,authenticated;
 
+create function med_security.portal_money_scalar(v jsonb) returns jsonb language sql immutable set search_path='' as $$
+ select case when jsonb_typeof(v) in ('number','string') and (v#>>'{}')~'^[0-9]{1,12}(\.[0-9]{1,6})?$' then to_jsonb((v#>>'{}')::numeric) else '0'::jsonb end
+$$;
+revoke all on function med_security.portal_money_scalar(jsonb) from public,anon,authenticated;
+
 create function med_security.portal_v156_owner(p_action text,p_workspace uuid,p_client text,p_permissions jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare 
@@ -75,8 +80,8 @@ begin
    flags:=account.permissions;
    -- Return only explicitly approved fields. No raw snapshot, internal task, notes, partner data, bank account, or document URL.
    if flags->'finance'='true'::jsonb then
-    select coalesce(jsonb_agg(jsonb_build_object('id',left(c->>'id',200),'clienteId',p_client,'valor',c->'valor','status',left(c->>'status',40),'competencia',left(c->>'competencia',7),'vencimento',left(c->>'vencimento',10),'recebidoEm',left(c->>'recebidoEm',10),
-     'pagamentos',(select coalesce(jsonb_agg(jsonb_build_object('data',left(coalesce(p->>'data',p->>'recebidoEm'),10),'valorRecebido',coalesce(p->'valorRecebido',p->'valor'),'desconto',p->'desconto','acrescimo',p->'acrescimo')),'[]'::jsonb) from jsonb_array_elements(case when jsonb_typeof(c->'pagamentos')='array' then c->'pagamentos' else '[]'::jsonb end) p where jsonb_typeof(p)='object'))),'[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_build_object('id',left(c->>'id',200),'clienteId',p_client,'valor',med_security.portal_money_scalar(c->'valor'),'status',left(c->>'status',40),'competencia',left(c->>'competencia',7),'vencimento',left(c->>'vencimento',10),'recebidoEm',left(c->>'recebidoEm',10),
+     'pagamentos',(select coalesce(jsonb_agg(jsonb_build_object('data',left(coalesce(p->>'data',p->>'recebidoEm'),10),'valorRecebido',med_security.portal_money_scalar(coalesce(p->'valorRecebido',p->'valor')),'desconto',med_security.portal_money_scalar(p->'desconto'),'acrescimo',med_security.portal_money_scalar(p->'acrescimo'))),'[]'::jsonb) from jsonb_array_elements(case when jsonb_typeof(c->'pagamentos')='array' then c->'pagamentos' else '[]'::jsonb end) p where jsonb_typeof(p)='object'))),'[]'::jsonb)
     into financial from jsonb_array_elements(case when jsonb_typeof(payload->'med_financeiro')='array' then payload->'med_financeiro' else '[]'::jsonb end) c
     where coalesce(c->>'clienteId',c->>'clientId')=p_client and jsonb_typeof(c)='object';
    end if;
