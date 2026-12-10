@@ -1,3 +1,4 @@
+import { processIsCancelled } from '../lib/processCancellation.js'
 import { useEffect, useState } from 'react'
 import {
   PROCESS_STEP_STATUSES,
@@ -25,12 +26,13 @@ export default function ProcessStepQuickStatus({ process, stepId = '', onChangeP
   }, [step?.id, step?.aguardandoEm])
 
   if (!step) return null
+  if(processIsCancelled(process))return <small className="process-closed-note">{status} · Processo cancelado</small>
 
   const waiting = status.startsWith('Aguardando ')
 
   function applyStatus(nextStatus) {
     const result = setProcessStepStatus(process, step.id, nextStatus, {
-      waitingTarget: waitingTarget || step.aguardandoEm || '',
+      waitingTarget: waitingTarget,
     })
     if (result.changed) onChangeProcess?.(result.process)
   }

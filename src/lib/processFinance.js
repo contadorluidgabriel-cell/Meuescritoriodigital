@@ -1,8 +1,9 @@
+import { rescaleShared } from './financeEditing.js'
 import { buildInstallmentCharges } from './financePro.js'
 import { clientPartnerIds, sharedChargeError } from './sharedWork.js'
-import { processIsCancelled } from './processCancellation.js'
+import { processIsCancelled, validProcessDate, validProcessMoney } from './processCancellation.js'
 
-const money = value => Math.round(Math.max(0, Number(value) || 0) * 100) / 100
+const money = value => Number.isFinite(Number(value))?Math.round(Math.max(0,Number(value))*100)/100:0
 const unique = values => [...new Set((values || []).map(value => String(value || '').trim()).filter(Boolean))]
 
 export function processFinancePartnerIds(process = {}, client = {}) {
@@ -46,14 +47,19 @@ export function normalizedProcessFinance(process = {}, client = {}) {
 export function processFinanceError(process = {}, client = {}) {
   const normalized = normalizedProcessFinance(process, client)
   if (!normalized.cobradoAParte) return ''
-  if (normalized.financeiroValor <= 0) return 'Informe o valor do serviço cobrado à parte.'
+  if (!validProcessMoney(process.financeiroValor)||normalized.financeiroValor <= 0) return 'Informe o valor do serviço cobrado à parte.'
   if (processIsCancelled(process) && normalized.financeiroValorCobrar <= 0) return ''
-  if (!normalized.financeiroVencimento) return 'Informe o primeiro vencimento da cobrança.'
+  if (!validProcessDate(normalized.financeiroVencimento)) return 'Informe um primeiro vencimento válido.'
+  const count=Number(process.financeiroParcelas||1);if(!Number.isInteger(count)||count<1||count>60)return 'Informe entre 1 e 60 parcelas inteiras.'
+  if(Math.round(normalized.financeiroValorCobrar*100)<count)return 'O valor precisa permitir ao menos um centavo por parcela.'
   if (!normalized.financeiroDescricao) return 'Informe a descrição da cobrança.'
   if (client?.perfilAtendimento !== 'Compartilhado') return ''
 
+  // Preserve the original agreed split in the process. Scale only the generated charges after cancellation.
+  const splitTotal=money(normalized.financeiroMinhaParte+normalized.financeiroPartesParceiros.reduce((sum,r)=>sum+r.valor,0))
+  const basis=processIsCancelled(process)&&splitTotal===normalized.financeiroValorCobrar?normalized.financeiroValorCobrar:normalized.financeiroValor
   return sharedChargeError({
-    valor: normalized.financeiroValorCobrar,
+    valor: basis,
     compartilhado: true,
     parceiroIds: normalized.financeiroParceiroIds,
     parceiroId: normalized.financeiroParceiroIds[0] || '',
@@ -70,7 +76,7 @@ export function buildProcessFinanceCharges(process = {}, client = {}, makeId = p
   if (!normalized.cobradoAParte || normalized.financeiroValorCobrar <= 0) return []
 
   const shared = client?.perfilAtendimento === 'Compartilhado'
-  const base = {
+  let base = {
     id: makeId('fin'),
     clienteId: String(process.clientId || ''),
     cliente: client?.razao || client?.nome || client?.fantasia || '',
@@ -98,6 +104,7 @@ export function buildProcessFinanceCharges(process = {}, client = {}, makeId = p
     } : {}),
   }
 
+  if(shared&&processIsCancelled(process)){const splitTotal=money(base.compartilhadoMinhaParte+base.compartilhadoPartesParceiros.reduce((sum,r)=>sum+r.valor,0));if(splitTotal!==base.valor)base=rescaleShared({...base,valor:splitTotal},base.valor);base.valor=normalized.financeiroValorCobrar}
   return buildInstallmentCharges(base, normalized.financeiroParcelas, makeId)
 }
 
@@ -106,3 +113,5 @@ export function processHasFinanceCharge(process = {}, finance = []) {
     && String(charge.origemId || '') === String(process.id || '')
     && String(charge.status || '').toLowerCase() !== 'cancelado')
 }
+
+export function processHasFinanceHistory(process={},finance=[]){return Boolean(process.id)&&(finance||[]).some(c=>String(c.origemTipo||'').toLowerCase()==='processo'&&String(c.origemId||'')===String(process.id))}
