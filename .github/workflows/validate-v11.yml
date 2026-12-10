@@ -41,4 +41,7 @@ jobs:
         run: pnpm test
 
       - name: Verify legacy bundle
-        run: test -s dist/legacy-v10-7.html
+        run: |
+          test -s dist/legacy-v10-7.html
+          cmp legacy-v10-7.html dist/legacy-v10-7.html
+          grep -q MED_TRUSTED_EMBED_AUTH_V1 dist/legacy-v10-7.html
