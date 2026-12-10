@@ -8,7 +8,7 @@ const assert=(v,msg)=>{if(!v)throw Error(msg)}
 for(const width of [1440,768,390,320]){
  const page=await browser.newPage({viewport:{width,height:900},timezoneId:'America/Belem'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'partners',exact:true}).waitFor()
- for(const view of ['partners','planning','tasks','obligations','calendar']){
+ for(const view of ['partners','planning','tasks','obligations','calendar','obligation-workspace']){
   await check(view+' '+width+'px layout',async()=>{await page.getByRole('button',{name:view,exact:true}).click();await page.waitForTimeout(150);await page.screenshot({path:'audit-screenshots/'+view+'-'+width+'.png',fullPage:true});const s=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert(s.scroll<=width+2,'horizontal page overflow '+JSON.stringify(s));assert(!errors.length,'runtime: '+errors.join('; '))})
  }
  await page.close()
@@ -53,6 +53,48 @@ await check('planning month is preserved on year change and month arrows advance
  await p.getByRole('button',{name:'planning',exact:true}).click()
  assert(await group.getByLabel('Período do planejamento · Ano',{exact:true}).inputValue()==='2028','planning year not preserved')
 })
+
+
+const ob=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
+ob.setDefaultTimeout(3500)
+await ob.goto('http://127.0.0.1:4179/audit.html')
+await ob.getByRole('button',{name:'obligation-workspace',exact:true}).click()
+async function openDetails(tab){
+ await ob.getByRole('tab',{name:new RegExp(tab)}).click()
+ await ob.locator('.obligation-accordion-main').first().click()
+ await ob.locator('.obligation-accordion-company-row button').first().click()
+ await ob.locator('.obligation-v2-details').waitFor()
+}
+await check('obligations mobile detail layout and partial production save',async()=>{
+ await openDetails('Em andamento')
+ const form=ob.locator('.obligation-v2-details')
+ await ob.screenshot({path:'audit-screenshots/obligation-detail-390.png'})
+ const rect=await form.boundingBox()
+ assert(rect.x>=-1&&rect.x+rect.width<=391,'details form exceeds mobile viewport')
+ await form.locator('input[type=number]').nth(1).fill('75')
+ await form.locator('input[type=number]').nth(2).fill('10')
+ await form.getByRole('button',{name:'Salvar alterações'}).click()
+ await ob.getByText('75 de 100 pessoas',{exact:true}).waitFor()
+})
+await check('obligations detail closes at total and allows correction from 100 to 90',async()=>{
+ // Start from the current row; expand if not already expanded.
+ await ob.getByRole('tab',{name:/Em andamento/}).click()
+ if(await ob.locator('.obligation-accordion-company-row button').count()===0)await ob.locator('.obligation-accordion-main').first().click()
+ await ob.locator('.obligation-accordion-company-row button').first().click()
+ let form=ob.locator('.obligation-v2-details')
+ await form.locator('input[type=number]').nth(1).fill('100')
+ await form.getByRole('button',{name:'Salvar alterações'}).click()
+ await ob.getByRole('tab',{name:/Concluídas/}).click()
+ await ob.getByText('100 de 100 pessoas',{exact:true}).waitFor()
+ if(await ob.locator('.obligation-accordion-company-row button').count()===0)await ob.locator('.obligation-accordion-main').first().click()
+ await ob.locator('.obligation-accordion-company-row button').first().click()
+ form=ob.locator('.obligation-v2-details')
+ await form.locator('input[type=number]').nth(1).fill('90')
+ await form.getByRole('button',{name:'Salvar alterações'}).click()
+ await ob.getByRole('tab',{name:/Em andamento/}).click()
+ assert(await ob.getByText('90 de 100 pessoas',{exact:true}).count()>0,'completed obligation stayed closed after correction')
+})
+await ob.close()
 
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
