@@ -16,7 +16,7 @@ export function applyClientV147(root){
  s=replace(s,"client.id !== editing.id && documentDigits(client.documento)","String(client.id) !== String(editing.id) && documentDigits(client.documento)")
  s=replace(s,"if (isNew && client.tipo === 'PJ' && selectedTemplates.size)","if (isNew && client.status!=='Inativo' && client.tipo === 'PJ' && selectedTemplates.size)")
  s=replace(s,"const shouldCreateServices = isNew && editing.tipo === 'PF'","const shouldCreateServices = isNew && editing.status!=='Inativo' && editing.tipo === 'PF'")
- s=replace(s,"    update(draft => {\n      draft.clients = isNew ?","    if(previous?.status==='Inativo'&&client.status==='Ativo'){client.dataSaida='';client.motivoSaida=''}\n    update(draft => {\n      draft.clients = isNew ?")
+ s=replace(s,"    update(draft => {\n      draft.clients = isNew ?","    if(previous?.status==='Inativo'&&client.status==='Ativo'){if(previous.dataSaida)client.comunicacoes=[...(client.comunicacoes||[]),{id:uid('atend'),data:previous.dataSaida,tipo:'Saída registrada',texto:previous.motivoSaida||'Saída anterior'}];client.dataSaida='';client.motivoSaida=''}\n    update(draft => {\n      draft.clients = isNew ?")
  s=replace(s,"  function setClientType(type) {","  function setClientType(type) { if(editing?.id&&editing.tipo!==type){setError('O tipo do cadastro existente não pode ser alterado. Cadastre outra pessoa ou empresa se necessário.');return}")
  s=replace(s,'<select value={editing.tipo} onChange={event => setClientType(event.target.value)}>','<select disabled={Boolean(editing.id)} value={editing.tipo} onChange={event => setClientType(event.target.value)}>')
  s=replace(s,'<ClientDetails client={details} office={office}','<ClientDetails client={(office.clients||[]).find(c=>String(c.id)===String(details.id))||details} update={update} office={office}')
@@ -24,7 +24,7 @@ export function applyClientV147(root){
  s=replace(s,'function ClientDetails({ client, office,','function ClientDetails({ client, update, office,')
  s=replace(s,"['tasks','Tarefas']","['tasks','Tarefas'],['history','Histórico']")
  s=replace(s,'    <div className="client-summary">','    <div className="client-details-v147"><div className="client-summary">')
- s=replace(s,"{tab === 'obligations' ? <DetailList rows={obligations} title=\"nome\" /> : null}","{tab === 'obligations' ? <DetailList rows={obligations} title=\"nome\" /> : null}{tab==='history'?<ClientHistory client={client} tasks={tasks} processes={processes} charges={charges} update={update}/>:null}</div>")
+ const detailEnd=s.indexOf('  </Modal>',s.indexOf('function ClientDetails('));if(detailEnd<0)throw Error('client details closing anchor');s=s.slice(0,detailEnd)+"    {tab==='history'?<ClientHistory client={client} tasks={tasks} processes={processes} charges={charges} update={update}/>:null}</div>\n"+s.slice(detailEnd)
  for(const [a,b] of [['<span>{formatDocument(client.documento, client.tipo)','<span data-label="CPF/CNPJ">{formatDocument(client.documento, client.tipo)'],['<span>{client.tributacao','<span data-label="Tributação">{client.tributacao'],["<span>{(client.departamentos","<span data-label=\"Departamentos\">{(client.departamentos"],['<span>{client.relacionamento}','<span data-label="Relacionamento">{client.relacionamento}']])s=replace(s,a,b)
  writeFileSync(path,'// MED_CLIENT_V147\n'+s)
 }
