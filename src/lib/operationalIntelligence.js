@@ -162,7 +162,7 @@ export function collectOperationalWork(office = {}, { day = today(), includeDone
     })
   })
 
-  return items.sort((a, b) => b.score - a.score || (a.days ?? 9999) - (b.days ?? 9999) || a.title.localeCompare(b.title, 'pt-BR'))
+  return items.sort((a, b) => b.score - a.score || (a.days ?? 9999) - (b.days ?? 9999) || String(a.title || '').localeCompare(String(b.title || ''), 'pt-BR'))
 }
 
 export function collectCommandCenterItems(office = {}, { day = today(), daysBefore = 30 } = {}) {

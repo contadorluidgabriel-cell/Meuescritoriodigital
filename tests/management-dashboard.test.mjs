@@ -63,3 +63,7 @@ test('painel gerencial consolida carteira, operação, financeiro e atenção', 
   assert.ok(data.alerts.some(alert => alert.title.includes('mais de 30 dias')))
   assert.equal(data.completionTrend.at(-1).completed, 1)
 })
+
+test('painel tolera classificações legadas sem tentar renderizar objetos',()=>{
+ const office={clients:[{id:'a',razao:{nome:'Empresa fictícia'},tributacao:{name:'MEI'},mensalidade:10},{id:'b',razao:'Outra',tributacao:'Simples Nacional',mensalidade:10}],tasks:[{id:'a1',clientId:'a',titulo:'Uma',departamento:{name:'Fiscal'},status:'Pendente'},{id:'b1',clientId:'b',titulo:'Outra',departamento:'DP',status:'Pendente'}]};const data=buildManagementDashboard(office,{day:'2026-12-10'});assert.equal(data.portfolio.monthlyFees,20);assert.ok(data.portfolio.regimes.some(r=>r.label==='MEI'));assert.ok(data.operation.departments.some(r=>r.label==='Fiscal'))
+})

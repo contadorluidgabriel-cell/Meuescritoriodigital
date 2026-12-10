@@ -52,7 +52,8 @@ function normalizeRecord(raw) {
 }
 export const expeditionRecords = (office, owner) => owner ? list(office?.ui?.meuExpedienteV13).filter(row=>row?.owner===owner).map(normalizeRecord) : []
 export const expeditionForDay = (office, owner, day) => expeditionRecords(office,owner).find(row=>row.day===day) || null
-export const activeExpeditionCycle = record => record?.cycles?.at(-1)?.status==='open' ? record.cycles.at(-1) : null
+// Weekly summaries contain a numeric cycle count, not an array of cycle records.
+export const activeExpeditionCycle = record => Array.isArray(record?.cycles) && record.cycles.at(-1)?.status==='open' ? record.cycles.at(-1) : null
 export const expeditionIsClosed = record => record?.status==='closed'
 function saveRecord(office,record) {
   if (!office.ui || typeof office.ui!=='object' || Array.isArray(office.ui)) office.ui={}
@@ -224,9 +225,9 @@ export function recordExpeditionMutation(before,after,owner,stamp=new Date().toI
 }
 export function expeditionSummary(record) {
   const totals={task:0,subtask:0,process:0,step:0,obligation:0,manual:list(record?.manual).length}
-  const rows=list(record?.activity).filter(row=>row.amount>0)
+  const rows=list(record?.activity).filter(row=>row&&row.amount>0)
   for(const row of rows)if(Object.hasOwn(totals,row.kind)&&row.kind!=='manual')totals[row.kind]+=row.amount
-  return {totals,rows,quantities:rows.filter(row=>row.kind==='quantity'),adjustments:list(record?.activity).filter(row=>row.amount<0)}
+  return {totals,rows,quantities:rows.filter(row=>row.kind==='quantity'),adjustments:list(record?.activity).filter(row=>row&&row.amount<0)}
 }
 export function expeditionWeek(office,owner,day=expeditionDay()) {
   const date=new Date(day+'T12:00:00')
