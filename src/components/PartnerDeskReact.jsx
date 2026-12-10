@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { today, uid } from '../lib/storage.js'
 import { partnerDesk, registerPartnerBatch, voidPartnerEntry } from '../lib/partnerDesk.js'
 import PartnerFlowReact from './PartnerFlowReact.jsx'
@@ -15,7 +15,21 @@ function BatchForm({rows,office,day,onClose,onSubmit}){
   const [account,setAccount]=useState(()=>accounts.find(a=>String(a.id)===String(office.financeConfig?.defaultAccountId))?.id||accounts[0]?.id||'')
   const [date,setDate]=useState(day),[note,setNote]=useState('')
   const total=sum(rows.map(r=>({valor:values[r.key]})))
-  return <div className="pd-overlay" role="dialog" aria-modal="true" aria-label={title(rows[0].tipo)}><form className="pd-dialog" onSubmit={e=>{e.preventDefault();onSubmit({items:rows.map(r=>({chargeId:r.chargeId,valor:Number(values[r.key])})),partnerId:rows[0].parceiroId,tipo:rows[0].tipo,date,accountId:account,note})}}>
+  const dialogRef=useRef(null),closeRef=useRef(onClose)
+  closeRef.current=onClose
+  useEffect(()=>{
+    const previous=document.activeElement,oldOverflow=document.body.style.overflow
+    document.body.style.overflow='hidden'
+    const focusable=()=>[...(dialogRef.current?.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')||[])].filter(el=>el.getClientRects().length)
+    focusable()[0]?.focus()
+    function keydown(e){
+      if(e.key==='Escape'){e.preventDefault();closeRef.current();return}
+      if(e.key==='Tab'){const els=focusable(),first=els[0],last=els.at(-1);if(e.shiftKey&&(document.activeElement===first||!dialogRef.current?.contains(document.activeElement))){e.preventDefault();last?.focus()}else if(!e.shiftKey&&(document.activeElement===last||!dialogRef.current?.contains(document.activeElement))){e.preventDefault();first?.focus()}}
+    }
+    document.addEventListener('keydown',keydown)
+    return()=>{document.body.style.overflow=oldOverflow;document.removeEventListener('keydown',keydown);previous?.focus?.()}
+  },[])
+  return <div className="pd-overlay" role="dialog" aria-modal="true" aria-label={title(rows[0].tipo)}><form ref={dialogRef} className="pd-dialog" onSubmit={e=>{e.preventDefault();onSubmit({items:rows.map(r=>({chargeId:r.chargeId,valor:Number(values[r.key])})),partnerId:rows[0].parceiroId,tipo:rows[0].tipo,date,accountId:account,note})}}>
     <header><h2>{title(rows[0].tipo)}</h2><button type="button" onClick={onClose} aria-label="Fechar">×</button></header>
     <p>Registre somente o dinheiro que efetivamente entrou ou saiu. Ajuste os valores se o acerto foi parcial.</p>
     <div className="pd-detail">{rows.map(r=><label key={r.key}><span><b>{r.client}</b><small>{r.description} · disponível {money(r.valor)}</small></span><input aria-label={'Valor de '+r.client+' '+r.description} type="number" required min=".01" max={r.valor} step=".01" value={values[r.key]} onChange={e=>setValues(s=>({...s,[r.key]:e.target.value}))}/></label>)}</div>
