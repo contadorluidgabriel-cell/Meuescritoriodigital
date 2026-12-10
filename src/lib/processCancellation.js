@@ -1,5 +1,6 @@
-import { effectiveChargeStatus, paymentSummary } from './financePro.js'
+import { effectiveChargeStatus, paymentSummary, chargePayments } from './financePro.js'
 
+import { rescaleShared } from './financeEditing.js'
 const money = value => Math.round(Math.max(0, Number(value) || 0) * 100) / 100
 const normalize = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 
@@ -91,8 +92,13 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
       && (value <= 0 ? String(charge.status || '').toLowerCase() === 'cancelado' : money(charge.valor) === value)
     if (alreadyAdjusted) return charge
 
-    const nextCharge = {
+    // Persist legacy payments before changing status/value. Keep the original split for already collected money.
+    const payments = chargePayments(charge)
+    const originalSplit=charge.cancelamentoDivisaoOriginal || (charge.compartilhado?{valor:original,compartilhadoMinhaParte:charge.compartilhadoMinhaParte,compartilhadoPartesParceiros:charge.compartilhadoPartesParceiros,compartilhadoParceiroParte:charge.compartilhadoParceiroParte}:null)
+    let nextCharge = {
       ...charge,
+      ...(payments.length?{pagamentos:payments,valorRecebido:paymentSummary(charge).receivedCash}:{}),
+      ...(originalSplit?{cancelamentoDivisaoOriginal:originalSplit}:{}),
       cancelamentoValorOriginal: original,
       cancelamentoProcessoChave: cancellationKey,
       cancelamentoProcessoId: String(process.id || ''),
@@ -105,7 +111,10 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
       nextCharge.saldo = 0
       nextCharge.recebidoEm = ''
     } else {
+      if(originalSplit){nextCharge=rescaleShared({...nextCharge,...originalSplit},value)}
       nextCharge.valor = value
+      // A cash split already applied must remain tied to the original contract; flag later negotiation.
+      if(originalSplit&&payments.length)nextCharge.cancelamentoDivisaoConferir=true
       const summary = paymentSummary(nextCharge)
       nextCharge.status = effectiveChargeStatus({ ...nextCharge, status: 'Pendente' }, day)
       nextCharge.valorRecebido = summary.receivedCash

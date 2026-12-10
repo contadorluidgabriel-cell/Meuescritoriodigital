@@ -9,7 +9,8 @@ const canceled = status => String(status || '').toLowerCase() === 'cancelado'
 export function partnerAllocation(charge = {}, client = {}) {
   const shared = Boolean(charge.compartilhado || (charge.origem === 'recorrente' && client?.perfilAtendimento === 'Compartilhado'))
   if (!shared) return { shared: false, total: money(charge.valor), mine: money(charge.valor), partnerTotal: 0, receiver: 'Escritorio' }
-  const normalized = normalizeSharedCharge(charge, client)
+  const source=charge.cancelamentoDivisaoOriginal&&paymentSummary(charge).receivedCash>0?{...charge,...charge.cancelamentoDivisaoOriginal}:charge
+  const normalized = normalizeSharedCharge(source, client)
   const split = sharedSplit(normalized, client)
   return { shared: true, total: money(split.total), mine: money(split.mine), partnerTotal: money(split.partnerTotal), receiver: sharedReceiver(normalized, client) }
 }
@@ -63,7 +64,7 @@ export function partnerForecast30Days(finance = [], clients = [], day = '') {
 // Acertos históricos marcados apenas como "Liquidado" continuam preservados,
 // sem se inventar uma movimentação bancária retroativa.
 export function partnerSettlementCash(charge = {}, client = {}) {
-  if (Array.isArray(charge.compartilhadoAcertos) || !received(charge.status) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
+  if (Array.isArray(charge.compartilhadoAcertos) || charge.compartilhadoAcertoStatus !== 'Liquidado') return null
   const expected = expectedPartnerSettlement(charge, client)
   const actual = charge.compartilhadoAcertoPagamento
   if (!expected || !expected.valor || !actual?.data || !actual?.contaId) return null

@@ -1,4 +1,5 @@
 import { today } from './storage.js'
+import { updateObligationLinkQuantity } from './obligationQuantity.js'
 
 const normalized = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 const settled = status => normalized(status) === 'concluida' || normalized(status) === 'nao se aplica'
@@ -8,6 +9,14 @@ export function completeObligationLink(obligations = [], obligationId = '', clie
   const targetClientId = String(clientId || '')
   if (!targetObligationId || !targetClientId) return { changed: false, obligations, error: 'CNPJ pendente não identificado.' }
 
+  const target = (obligations || []).find(o => String(o.id) === targetObligationId)
+  if(target?.quantitativo){
+    const link=(target.clientes||[]).find(l=>String(l.clienteId)===targetClientId)
+    if(!link||settled(link.status)||Number(link.quantidadePessoas)<=0)return {changed:false,obligations,error:'Obrigação quantitativa indisponível.'}
+    // Não inventar produção: o usuário deve lançar a quantidade executada antes de concluir.
+    if(Number(link.quantidadeConcluida)<Number(link.quantidadePessoas))return {changed:false,obligations,error:'Informe a produção restante antes de concluir a obrigação.'}
+    return updateObligationLinkQuantity(obligations,obligationId,clientId,link.quantidadePessoas,completedAt)
+  }
   let changed = false
   let completedLink = null
   const next = (Array.isArray(obligations) ? obligations : []).map(obligation => {

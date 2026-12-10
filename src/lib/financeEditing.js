@@ -40,7 +40,7 @@ function scaleParts(mine, shares, oldTotal, newTotal) {
   }
 }
 
-function rescaleShared(record = {}, newTotal = 0) {
+export function rescaleShared(record = {}, newTotal = 0) {
   if (!record.compartilhado && !Array.isArray(record.compartilhadoPartesParceiros)) return record
   const scaled = scaleParts(record.compartilhadoMinhaParte, record.compartilhadoPartesParceiros, record.valor ?? record.mensalidade, newTotal)
   return {
