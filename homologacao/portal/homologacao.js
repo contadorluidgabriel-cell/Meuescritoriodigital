@@ -147,7 +147,13 @@ function render() {
       panel.append(article(item.title,item.status?item.category+' · '+item.status:'',item.body))
     }
   }
-  if(!account[selected].length) panel.append(node('p','Nenhum registro disponível.'))
+  const folderLink=selected==='documents' && account.driveFolderUrl
+  if(folderLink){
+    panel.prepend(node('a','Abrir minha pasta no Google Drive',{
+      href:folderLink,target:'_blank',rel:'noopener noreferrer',
+    }))
+  }
+  if(!account[selected].length && !folderLink) panel.append(node('p','Nenhum registro disponível.'))
   if(selected==='notices' && account.reminders.length){
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))

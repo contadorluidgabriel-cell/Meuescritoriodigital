@@ -1,6 +1,8 @@
 import {directPreviewProcesses, previewFinance, previewService} from '../src/lib/portalAdminPreview.js'
 import {directObligationChoices, preparationAgenda, preparationReminders, requestCategories} from '../src/lib/portalPreparation.js'
 
+import {clientDriveLink} from './drive-documents.mjs'
+
 export {requestCategories}
 export const moduleNames = ['finance', 'services', 'agenda', 'notices', 'documents', 'requests']
 export const permissionsFor = value => Object.fromEntries(moduleNames.map(key => [key, value?.[key] === true]))
@@ -39,6 +41,7 @@ export function project(account, data, publications, requests) {
     agenda,
     reminders:permissions.agenda && permissions.notices ? preparationReminders(agenda,day()) : [],
     notices:permissions.notices ? active('notices').map(p => ({id:p.id,title:p.title,body:p.body})) : [],
+    driveFolderUrl:permissions.documents ? clientDriveLink(data) : null,
     documents:permissions.documents ? active('documents').map(p => ({id:p.id,title:p.title})) : [],
     requests:permissions.requests ? requests : [],
   }

@@ -1,15 +1,11 @@
 import {createServer as createHttpServer} from 'node:http'
 import {createServer as createViteServer} from 'vite'
 import react from '@vitejs/plugin-react'
-import {createDriveDocuments} from './drive-documents.mjs'
 import {readConfig} from './config.mjs'
 import {cookie,createBackend,pdfMaxBytes,PortalError,ttl} from './backend.mjs'
 
 const config=readConfig()
-// Use a short-lived read-only token for a dedicated synthetic Drive test folder.
-const driveToken=process.env.MED_HOMOLOG_DRIVE_READ_TOKEN
-const drive=driveToken?createDriveDocuments({accessToken:()=>driveToken,maxBytes:pdfMaxBytes}):undefined
-const backend=createBackend(config,{drive})
+const backend=createBackend(config)
 const vite=await createViteServer({configFile:false,plugins:[react()],server:{middlewareMode:true, hmr:false,fs:{deny:['.env','.env.*','**/.git/**','**/homologacao/seed.mjs','**/homologacao/config.mjs','**/homologacao/backend.mjs','**/homologacao/schema.sql','**/homologacao/portal.test.mjs']}}})
 const prefix='/api/portal/'
 const origin=new URL(config.origin)

@@ -3,13 +3,20 @@ import {chromium} from 'playwright'
 import pg from 'pg'
 import {readConfig} from './config.mjs'
 import {authClient,bucket} from './backend.mjs'
+import {clientDriveLink} from './drive-documents.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
 import {randomUUID} from 'node:crypto'
 
 const config=readConfig()
 const db=new pg.Client({connectionString:config.db})
 await db.connect()
-try {await db.query('delete from med_security.portal_v16_attempts')}
+let expectedDriveLink
+try {
+  await db.query('delete from med_security.portal_v16_attempts')
+  const result=await db.query('select payload from public.office_workspace_snapshots where workspace_id=$1',[office])
+  const payload=result.rows[0].payload
+  expectedDriveLink=clientDriveLink({payload,client:payload.med_clientes.find(c=>c.id===config.clients[0].id)})
+}
 finally {await db.end()}
 const browser=await chromium.launch({executablePath:process.env.MED_CHROMIUM || '/usr/bin/chromium',headless:true})
 const med=await browser.newPage({viewport:{width:1000,height:850}})
@@ -83,6 +90,10 @@ try {
   await click(med,'Guardar PDF')
   await notice(med,'Arquivo guardado. Revise o título e publique para compartilhar com o cliente.')
   await click(portal,'Documentos')
+  await portal.getByRole('heading',{name:'Documentos',exact:true}).waitFor(wait({}))
+  const link=portal.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true})
+  if(expectedDriveLink) assert.equal(await link.getAttribute('href'),expectedDriveLink)
+  else assert.equal(await link.count(),0)
   assert.equal(await portal.getByRole('heading',{name:title,exact:true}).count(),0)
   await fills(med,[['Título para o cliente',title]])
   await click(med,'Publicar')
