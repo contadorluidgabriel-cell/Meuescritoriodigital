@@ -31,7 +31,7 @@ export function applyMonthNavigationV144(root){
   s="import MonthNavigator,{useMonthView} from './MonthNavigator.jsx'\nimport {taskMatchesMonth} from '../lib/monthNavigation.js'\n"+s
   s=replace(s,"const [competenciaFilter, setCompetenciaFilter] = useState(() => { const now = new Date(); return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') })","const [competenciaFilter, setCompetenciaFilter] = useMonthView('tasks-competence',undefined,true)")
   s=replace(s,"const [historyCompetencia, setHistoryCompetencia] = useState('')","const [historyCompetencia, setHistoryCompetencia] = useMonthView('tasks-history-competence','',true)")
-  s=replace(s,"(!competenciaFilter || String(task.competencia || '') === competenciaFilter)","taskMatchesMonth(task,competenciaFilter)")
+  s=replace(s,"(!task.usaCompetencia || String(task.competencia || '') === competenciaFilter)","taskMatchesMonth(task,competenciaFilter)")
   s=replace(s,'<input type="month" value={competenciaFilter} onChange={event => { const value = event.target.value; if (value) setCompetenciaFilter(value) }} aria-label="Filtrar por competência" title="Filtrar por competência" />','<MonthNavigator label="Competência das tarefas" value={competenciaFilter} onChange={setCompetenciaFilter} allowAll/>')
   s=replace(s,"if (!completedWithinPeriod(task)) return false","if (!historyCompetencia && !completedWithinPeriod(task)) return false")
   s=replace(s,'<select value={historyPeriod} onChange={event => setHistoryPeriod(event.target.value)}>','<select value={historyCompetencia?\'0\':historyPeriod} onChange={event => {setHistoryCompetencia(\'\');setHistoryPeriod(event.target.value)}}>')
