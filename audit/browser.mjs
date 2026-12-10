@@ -139,14 +139,16 @@ await pr.close()
 const cl=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/Belem'})
 cl.setDefaultTimeout(4500)
 let portalDraftFixture=null,portalDraftCalls=[]
-await cl.route('**/rest/v1/rpc/med_portal_draft',async route=>{
+await cl.route('**/rest/v1/rpc/med_portal_v156',async route=>{
  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}
  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers,body:''})
  const b=route.request().postDataJSON();portalDraftCalls.push(b)
- if(b.p_workspace!=='119182a3-b58f-4088-ae9e-27e4fa1b1022'||b.p_client!=='audit-client')return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
- if(b.p_action==='save')portalDraftFixture={email:b.p_email,status:'draft',permissions:b.p_permissions}
+ if(b.p_workspace!=='119182a3-b58f-4088-ae9e-27e4fa1b1022'||(b.p_action!=='list'&&b.p_client!=='audit-client'))return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
+ if(b.p_action==='prepare')portalDraftFixture={document:'00000000000000',status:'prepared',permissions:b.p_permissions}
  if(b.p_action==='revoke')portalDraftFixture={...portalDraftFixture,status:'revoked',permissions:{finance:false,services:false,documents:false,notices:false}}
- return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({grant:portalDraftFixture,dataEnabled:false})})
+ const result={account:portalDraftFixture,document:'00000000000000',scope:portalDraftFixture?'00000000-0000-4000-8000-000000000001':null,eligible:true,authEnabled:false,dataEnabled:false,preview:b.p_action==='preview'?{client:{id:'audit-client',razao:'Cliente sintético da auditoria'},grant:{permissions:portalDraftFixture.permissions},charges:[{id:'charge',clienteId:'audit-client',valor:400,pagamentos:[{valorRecebido:100}]}],processes:[],publications:[]}:null}
+ if(b.p_action==='list')result.accounts=portalDraftFixture?[{clientId:'audit-client',status:portalDraftFixture.status}]:[]
+ return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(result)})
 })
 
 await cl.goto('http://127.0.0.1:4179/audit.html')
@@ -224,37 +226,42 @@ await check('client center layouts at 320, 768 and 1440 pixels',async()=>{
  }
  await closeClient()
 })
-await check('client portal tab remains disabled without owner authority',async()=>{
+await check('client portal cannot prepare account without owner authority',async()=>{
  await openClient()
  const center=cl.getByRole('region',{name:'Central do Cliente'})
  assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'non-owner portal tab exposed')
- assert(await center.getByRole('button',{name:'Salvar configuração em rascunho'}).count()===0,'non-owner cannot configure portal')
+ assert(await center.getByRole('button',{name:'Preparar acesso',exact:true}).count()===0,'non-owner cannot configure portal')
  await closeClient()
 })
-await check('foreign office owner cannot see client portal',async()=>{
+await check('foreign office owner cannot manage the portal',async()=>{
  await cl.getByRole('button',{name:'portal-foreign',exact:true}).click()
+ assert(await cl.getByRole('button',{name:'Gerenciar acessos',exact:true}).count()===0,'foreign office directory exposed')
  await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
  const center=cl.getByRole('region',{name:'Central do Cliente'})
- assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'foreign office portal tab exposed')
+ assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'foreign office tab exposed')
  await closeClient()
 })
-await check('owner can save portal draft without enabling access',async()=>{
+await check('owner prepares document access, previews filtered finance and revokes',async()=>{
  await cl.getByRole('button',{name:'portal-admin',exact:true}).click()
  await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
  const center=cl.getByRole('region',{name:'Central do Cliente'})
  await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
- await center.getByLabel('E-mail de acesso').fill('cliente@example.test')
  await center.getByLabel('Financeiro e cobranças').check()
- await center.getByRole('button',{name:'Salvar configuração em rascunho'}).click()
- await center.getByText('Rascunho registrado. Nenhum acesso foi liberado.',{exact:true}).waitFor()
+ assert(await center.getByLabel('CPF/CNPJ de acesso').inputValue()==='00000000000000','login not bound to registered document')
+ await center.getByRole('button',{name:'Preparar acesso',exact:true}).click()
+ await center.getByText('Vínculo preparado. Nenhuma conta externa foi criada.',{exact:true}).waitFor()
+ await center.getByRole('button',{name:'Visão do cliente',exact:true}).click()
+ const preview=center.getByRole('region',{name:'Visão do cliente'})
+ await preview.getByText('Saldo em aberto',{exact:true}).waitFor()
+ assert(await preview.getByText('R$ 300,00',{exact:true}).count()===1,'preview balance incorrect')
+ assert(await preview.getByRole('button',{name:'Serviços',exact:true}).count()===0,'unauthorized services exposed')
+ await preview.getByRole('button',{name:'Fechar visão'}).click()
  await closeClient()
- await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
+ await cl.getByRole('button',{name:'Gerenciar acessos',exact:true}).click()
+ await cl.getByRole('button',{name:'Abrir ficha',exact:true}).click()
  await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
  await center.getByText('Vínculo preparado',{exact:true}).waitFor()
- assert(await center.getByLabel('E-mail de acesso').inputValue()==='cliente@example.test','draft email did not persist')
- assert(portalDraftCalls.some(b=>b.p_action==='save'&&b.p_permissions.finance===true),'secure RPC save missing')
- assert(await center.getByLabel('Financeiro e cobranças').isChecked(),'draft permissions missing')
- assert(await center.getByText('Desativado',{exact:true}).count()===1,'draft must stay disabled')
+ assert(await center.getByLabel('Financeiro e cobranças').isChecked(),'permissions not restored')
  cl.once('dialog',d=>d.accept())
  await center.getByRole('button',{name:'Cancelar vínculo',exact:true}).click()
  await center.getByText('Vínculo cancelado. Nenhum acesso foi liberado.',{exact:true}).waitFor()
