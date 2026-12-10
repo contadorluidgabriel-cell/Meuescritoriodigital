@@ -26,7 +26,7 @@ revoke all on function med_security.guard_paused_workspace() from public,anon,au
 create trigger med154_pause_members before insert or update on public.office_members for each row execute function med_security.guard_paused_workspace();
 create trigger med154_pause_snapshot before insert or update on public.office_workspace_snapshots for each row execute function med_security.guard_paused_workspace();
 create function med_security.platform_action(p_action text,p_email text,p_name text,p_workspace uuid) returns jsonb language plpgsql security definer set search_path='' as $$
-declare actor uuid:=auth.uid(); target_id uuid; target_email text; wid uuid; member_id uuid; w record; eligible boolean; authorized boolean;
+declare actor uuid:=auth.uid(); target_id uuid; target_email text; wid uuid; member_id uuid; target_workspace record; authorized boolean;
 begin
  select exists(select 1 from med_security.platform_admins a join auth.users u on u.id=a.user_id join auth.sessions s on s.user_id=u.id where a.user_id=actor and s.id::text=(auth.jwt()->>'session_id') and (s.not_after is null or s.not_after>now()) and u.email_confirmed_at is not null and not coalesce(u.is_anonymous,false) and (u.raw_app_meta_data->'portal_only') is distinct from 'true'::jsonb and (u.banned_until is null or u.banned_until<now()) and med_security.has_active_med_access(true)) into authorized;
  if p_action='status' then return jsonb_build_object('authorized',authorized); end if;
@@ -44,19 +44,19 @@ begin
  elsif p_action in ('suspend','resume') then
   if p_workspace is null then raise exception 'Escritório obrigatório'; end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_workspace::text,154));
-  select * into w from public.office_workspaces where id=p_workspace for update;
-  if not found or w.owner_user_id=actor or exists(select 1 from med_security.platform_admins a where a.user_id=w.owner_user_id) then raise exception 'Escritório protegido' using errcode='42501'; end if;
+  select * into target_workspace from public.office_workspaces where id=p_workspace for update;
+  if not found or target_workspace.owner_user_id=actor or exists(select 1 from med_security.platform_admins a where a.user_id=target_workspace.owner_user_id) then raise exception 'Escritório protegido' using errcode='42501'; end if;
   wid:=p_workspace;
-  if (select count(*) from public.office_members m where m.workspace_id=wid)<>1 or exists(select 1 from public.office_members m where m.user_id=w.owner_user_id and m.workspace_id<>wid) or exists(select 1 from public.crm_members c where c.user_id=w.owner_user_id and c.active) then raise exception 'Suspensão automática disponível apenas para escritório independente sem equipe ou CRM vinculado'; end if;
+  if (select count(*) from public.office_members m where m.workspace_id=wid)<>1 or exists(select 1 from public.office_members m where m.user_id=target_workspace.owner_user_id and m.workspace_id<>wid) or exists(select 1 from public.crm_members c where c.user_id=target_workspace.owner_user_id and c.active) then raise exception 'Suspensão automática disponível apenas para escritório independente sem equipe ou CRM vinculado'; end if;
   if p_action='suspend' then
-    select m.id into member_id from public.office_members m where m.workspace_id=wid and m.user_id=w.owner_user_id and m.role='admin' and m.status='active' for update;
+    select m.id into member_id from public.office_members m where m.workspace_id=wid and m.user_id=target_workspace.owner_user_id and m.role='admin' and m.status='active' for update;
     if member_id is null then raise exception 'Proprietário não está ativo'; end if;
     insert into med_security.platform_pauses(workspace_id,member_id) values(wid,member_id);
     update public.office_members set status='disabled',updated_at=now() where id=member_id;
   else
     select p.member_id into member_id from med_security.platform_pauses p where p.workspace_id=wid;
     if member_id is null then raise exception 'Escritório não foi suspenso por este painel'; end if;
-    if not exists(select 1 from public.office_members m where m.id=member_id and m.workspace_id=wid and m.user_id=w.owner_user_id and m.status='disabled' and m.role='admin') then raise exception 'Vínculo mudou; revisão manual necessária'; end if;
+    if not exists(select 1 from public.office_members m where m.id=member_id and m.workspace_id=wid and m.user_id=target_workspace.owner_user_id and m.status='disabled' and m.role='admin') then raise exception 'Vínculo mudou; revisão manual necessária'; end if;
     delete from med_security.platform_pauses where workspace_id=wid;
     update public.office_members set status='active',updated_at=now() where id=member_id;
   end if;
