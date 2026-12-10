@@ -4,7 +4,7 @@ const base='https://pbwnzkmbcuoyyoojgnay.supabase.co';
 const key='sb_publishable_dP8vlwqtkoP3M_Otf8aJoQ_Ev052pDD';
 const redirect='https://portal-cliente-luid-gabriel.vercel.app/';
 let token=null,session=null,epoch=0,checking=false;
-const storage=window.sessionStorage;
+let storage;try{storage=window.sessionStorage}catch{storage=null}
 const root=document.querySelector('#app'),nav=document.querySelector('#navigation');
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const clear=()=>{epoch++;token=null;session=null;saveSession(storage,null);root.replaceChildren();nav.hidden=true;nav.style.display='none'};
