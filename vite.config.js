@@ -1,3 +1,4 @@
+import { applyMonthNavigationV144 } from './scripts/patch-month-navigation-v144.mjs'
 import { applySyncRecoveryV143 } from './scripts/patch-sync-recovery-v143.mjs'
 import { applyConsolidationV143 } from './scripts/patch-consolidation-v143.mjs'
 import { applyPartnerDeskGuards } from './scripts/patch-partner-desk-guards.mjs'
@@ -153,6 +154,7 @@ applyFinanceRoutineFixV1411(root)
 applyPartnerDeskGuards(root)
 applyConsolidationV143(root)
 applySyncRecoveryV143(root)
+applyMonthNavigationV144(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {
