@@ -143,7 +143,7 @@ await cl.route('**/rest/v1/rpc/med_portal_draft',async route=>{
  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}
  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers,body:''})
  const b=route.request().postDataJSON();portalDraftCalls.push(b)
- if(b.p_workspace!=='audit-workspace'||b.p_client!=='audit-client')return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
+ if(b.p_workspace!=='119182a3-b58f-4088-ae9e-27e4fa1b1022'||b.p_client!=='audit-client')return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
  if(b.p_action==='save')portalDraftFixture={email:b.p_email,status:'draft',permissions:b.p_permissions}
  if(b.p_action==='revoke')portalDraftFixture={...portalDraftFixture,status:'revoked',permissions:{finance:false,services:false,documents:false,notices:false}}
  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({grant:portalDraftFixture,dataEnabled:false})})
@@ -227,9 +227,15 @@ await check('client center layouts at 320, 768 and 1440 pixels',async()=>{
 await check('client portal tab remains disabled without owner authority',async()=>{
  await openClient()
  const center=cl.getByRole('region',{name:'Central do Cliente'})
- await center.getByRole('button',{name:'Portal do Cliente',exact:true}).click()
- assert(await center.getByText('Desativado',{exact:true}).count()===1,'portal must be disabled')
+ assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'non-owner portal tab exposed')
  assert(await center.getByRole('button',{name:'Salvar configuração em rascunho'}).count()===0,'non-owner cannot configure portal')
+ await closeClient()
+})
+await check('foreign office owner cannot see client portal',async()=>{
+ await cl.getByRole('button',{name:'portal-foreign',exact:true}).click()
+ await cl.getByRole('button',{name:'Abrir',exact:true}).first().click()
+ const center=cl.getByRole('region',{name:'Central do Cliente'})
+ assert(await center.getByRole('button',{name:'Portal do Cliente',exact:true}).count()===0,'foreign office portal tab exposed')
  await closeClient()
 })
 await check('owner can save portal draft without enabling access',async()=>{
