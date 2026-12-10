@@ -46,6 +46,7 @@ declare
  scope uuid; client jsonb; payload jsonb; doc text; duplicate_count int; flags jsonb;
  result jsonb; financial jsonb:='[]'::jsonb; services jsonb:='[]'::jsonb; notices jsonb:='[]'::jsonb; summary jsonb;
 begin
+ if p_workspace is distinct from '119182a3-b58f-4088-ae9e-27e4fa1b1022'::uuid then raise exception 'Portal indisponível para este escritório' using errcode='42501'; end if;
  -- V15.5 already verifies current confirmed owner, active membership, session, pause and workspace.
  old_config:=med_security.portal_draft_action('get',p_workspace,case when p_action='list' then '@portal-list' else p_client end,null,null);
  select scope_id into scope from med_security.portal_office_links where workspace_id=p_workspace;

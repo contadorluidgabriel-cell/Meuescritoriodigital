@@ -143,7 +143,7 @@ await cl.route('**/rest/v1/rpc/med_portal_v156',async route=>{
  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'}
  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers,body:''})
  const b=route.request().postDataJSON();portalDraftCalls.push(b)
- if(b.p_workspace!=='audit-workspace'||(b.p_action!=='list'&&b.p_client!=='audit-client'))return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
+ if(b.p_workspace!=='119182a3-b58f-4088-ae9e-27e4fa1b1022'||(b.p_action!=='list'&&b.p_client!=='audit-client'))return route.fulfill({status:403,headers,contentType:'application/json',body:'{"message":"Denied"}'})
  if(b.p_action==='prepare')portalDraftFixture={document:'00000000000000',status:'prepared',permissions:b.p_permissions}
  if(b.p_action==='revoke')portalDraftFixture={...portalDraftFixture,status:'revoked',permissions:{finance:false,services:false,documents:false,notices:false}}
  const result={account:portalDraftFixture,document:'00000000000000',scope:portalDraftFixture?'00000000-0000-4000-8000-000000000001':null,eligible:true,authEnabled:false,dataEnabled:false,preview:b.p_action==='preview'?{client:{id:'audit-client',razao:'Cliente sintético da auditoria'},grant:{permissions:portalDraftFixture.permissions},charges:[{id:'charge',clienteId:'audit-client',valor:400,pagamentos:[{valorRecebido:100}]}],processes:[],publications:[]}:null}
