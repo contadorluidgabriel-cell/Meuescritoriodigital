@@ -43,7 +43,7 @@ function deadlineCopy(days) {
 export default function App() {
   const localPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).has('react-preview')
   const { session, authReady, signOut } = useAuthSession()
-  const { office, update, ready, sync } = useOfficeData(session)
+  const { office, update, ready, sync,blocked } = useOfficeData(session)
   const identity = useLegacyIdentity()
   const [view, setView] = useState(localPreview ? 'clientes' : 'dashboard')
   const [clientTarget, setClientTarget] = useState({ id: '', request: 0 })
@@ -114,6 +114,7 @@ export default function App() {
   }, [globalQuery, office.clients, office.obligations, office.processes, office.tasks])
   if (!authReady && !localPreview) return <div className="react-loading"><span>ED</span><b>Verificando acesso…</b></div>
   if (!session && !localPreview) return <Login />
+  if (blocked && session && !localPreview) return <div className="react-loading"><span>ED</span><b>{blocked}</b><button onClick={()=>window.location.reload()}>Tentar novamente</button><button onClick={signOut}>Sair</button></div>
   if (!ready && !localPreview) return <div className="react-loading"><span>ED</span><b>Carregando seus dados…</b></div>
 
   function toggleSidebar() {

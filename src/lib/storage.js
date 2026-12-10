@@ -69,20 +69,21 @@ function mirrorUserExtras(userId) {
   Object.entries(readUserExtras(userId)).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)))
 }
 
-function readValue(name, userId) {
+function readValue(name, userId,strict=false) {
   const key = KEYS[name]
   if (!userId) return parse(localStorage.getItem(key), defaults[name])
 
   const scoped = localStorage.getItem(userStorageKey(key, userId))
   if (scoped != null) return parse(scoped, defaults[name])
 
+  if(strict) return structuredClone(defaults[name])
   const activeUser = localStorage.getItem(ACTIVE_USER_KEY)
   if (!activeUser || activeUser === String(userId)) return parse(localStorage.getItem(key), defaults[name])
   return structuredClone(defaults[name])
 }
 
-export function loadOffice(userId = '') {
-  const office = Object.fromEntries(Object.keys(KEYS).map(name => [name, readValue(name, userId)]))
+export function loadOffice(userId = '',{strict=false}={}) {
+  const office = Object.fromEntries(Object.keys(KEYS).map(name => [name, readValue(name, userId,strict)]))
   office.departments = normalizeDepartments(office.departments)
   return office
 }
@@ -147,3 +148,5 @@ export const today = (date = new Date()) => {
   return `${year}-${month}-${day}`
 }
 export const isDone = value => /conclu|recebido/i.test(String(value || ''))
+// Remove only shared mirrors; scoped recovery data stays intact until validated by its owner.
+export function clearOfficeMirrors(){for(const key of canonicalKeys)localStorage.removeItem(key);removeGlobalExtras();localStorage.removeItem(ACTIVE_USER_KEY)}

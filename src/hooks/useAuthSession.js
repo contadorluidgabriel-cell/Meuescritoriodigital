@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
+import {clearOfficeMirrors} from '../lib/storage.js'
 
 const LEGACY_AUTH_KEY = 'ed_cloud_session'
 
@@ -13,8 +14,8 @@ function readLegacySession() {
 }
 
 function saveLegacySession(session) {
-  if (session) localStorage.setItem(LEGACY_AUTH_KEY, JSON.stringify(session))
-  else localStorage.removeItem(LEGACY_AUTH_KEY)
+  // Supabase manages its session; remove redundant token copy after legacy migration.
+  localStorage.removeItem(LEGACY_AUTH_KEY)
 }
 
 export function useAuthSession() {
@@ -50,7 +51,7 @@ export function useAuthSession() {
       if (!active) return
       setSession(nextSession)
       saveLegacySession(nextSession)
-      if (event === 'SIGNED_OUT') saveLegacySession(null)
+      if (event === 'SIGNED_OUT') {saveLegacySession(null);clearOfficeMirrors()}
       setAuthReady(true)
     })
     return () => { active = false; data.subscription.unsubscribe() }
@@ -58,7 +59,9 @@ export function useAuthSession() {
 
   async function signOut() {
     saveLegacySession(null)
-    await supabase.auth.signOut()
+    setSession(null)
+    clearOfficeMirrors()
+    await supabase.auth.signOut({scope:'local'})
   }
 
   return { session, authReady, signOut }

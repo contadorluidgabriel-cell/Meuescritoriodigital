@@ -1,34 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getLocalUpdatedAt, loadOffice, payloadToOffice, saveOffice } from '../lib/storage.js'
+import { getLocalUpdatedAt, loadOffice, payloadToOffice, saveOffice,clearOfficeMirrors } from '../lib/storage.js'
 import { buildOfficePatch, hasOfficePatch, isAdminAccess, loadWorkspace, preferredWorkspaceId, saveWorkspace } from '../lib/workspaceSync.js'
 import { reconcileRecurringTaskCalendar } from '../lib/taskRecurrence.js'
+import {assertTenant,isAccessDenied,sameScope,tenantScope} from '../lib/tenantSecurity.js'
 
 const timeValue = value => {
   const parsed = Date.parse(value || '')
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-const storageScope = (userId, workspaceId) => `${String(userId || '')}_ws_${String(workspaceId || '')}`
+const storageScope = tenantScope
 const SYNC_RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000]
 
 export function useOfficeData(session) {
-  const [office, setOfficeState] = useState(loadOffice)
+  const [office, setOfficeState] = useState(()=>payloadToOffice({}))
   const [ready, setReady] = useState(false)
   const [sync, setSync] = useState('Aguardando acesso')
   const [access, setAccess] = useState({ workspace: null, membership: null, workspaces: [] })
-  const [workspaceRequest, setWorkspaceRequest] = useState(() => preferredWorkspaceId())
+  const [workspaceRequest, setWorkspaceRequest] = useState('')
+  const [blocked,setBlocked]=useState('')
   const [syncRetryTick, setSyncRetryTick] = useState(0)
   const hydratedKey = useRef('')
   const cloudWriteAllowed = useRef(false)
   const dirtyVersion = useRef(0)
   const syncedVersion = useRef(0)
   const writeChain = useRef(Promise.resolve())
-  const baseOffice = useRef(loadOffice())
+  const baseOffice = useRef(payloadToOffice({}))
   const accessRef = useRef(access)
   const workspaceIdRef = useRef('')
   const storageScopeRef = useRef('')
   const retryTimer = useRef(null)
   const retryAttempt = useRef(0)
+  const generation=useRef(0)
+  const activeScope=useRef(null)
+  const currentUser=useRef('')
+  currentUser.current=String(session?.user?.id||'')
+  const valid=scope=>sameScope(scope,activeScope.current)&&currentUser.current===scope.userId
+  function lock(message){generation.current++;activeScope.current=null;cloudWriteAllowed.current=false;workspaceIdRef.current='';storageScopeRef.current='';hydratedKey.current='';setOfficeState(payloadToOffice({}));baseOffice.current=payloadToOffice({});setAccess({workspace:null,membership:null,workspaces:[]});setReady(false);setBlocked(message);setSync(message);clearOfficeMirrors()}
 
   const clearSyncRetry = useCallback(() => {
     if (retryTimer.current) clearTimeout(retryTimer.current)
@@ -60,16 +68,19 @@ export function useOfficeData(session) {
       syncedVersion.current = 0
       workspaceIdRef.current = ''
       storageScopeRef.current = ''
-      setAccess({ workspace: null, membership: null, workspaces: [] })
-      setReady(false)
+      lock('Aguardando acesso')
+      setWorkspaceRequest('')
       return
     }
 
-    const requested = workspaceRequest || preferredWorkspaceId()
+    const requested = workspaceRequest || preferredWorkspaceId(userId)
     const key = `${userId}|${requested}`
     if (hydratedKey.current === key && ready) return
 
     let active = true
+    const hydrationGeneration=++generation.current
+    activeScope.current=null
+    setBlocked('')
     clearSyncRetry()
     cloudWriteAllowed.current = false
     dirtyVersion.current = 0
@@ -78,27 +89,20 @@ export function useOfficeData(session) {
     setSync('Carregando escritório…')
 
     async function hydrate() {
-      const result = await loadWorkspace(requested)
-      if (!active) return
+      const result = await loadWorkspace(requested,userId)
+      if (!active||currentUser.current!==userId||generation.current!==hydrationGeneration) return
+      assertTenant(userId,requested,result)
       const workspaceId = String(result.workspace?.id || '')
       if (!workspaceId) throw new Error('O workspace não foi identificado.')
       const nextAccess = { workspace: result.workspace || null, membership: result.membership || null, workspaces: result.workspaces || [] }
       const remote = payloadToOffice(result.payload || {})
       const scope = storageScope(userId, workspaceId)
-      const scopedLocal = loadOffice(scope)
+      const scopedLocal = loadOffice(scope,{strict:true})
       const scopedUpdatedAt = getLocalUpdatedAt(scope)
 
       let local = scopedLocal
       let localUpdatedAt = scopedUpdatedAt
-      const owner = String(result.workspace?.owner_user_id || '') === String(userId)
-      if (owner && result.membership?.role === 'admin') {
-        const legacyUpdatedAt = getLocalUpdatedAt(userId)
-        if (timeValue(legacyUpdatedAt) > timeValue(localUpdatedAt)) {
-          local = loadOffice(userId)
-          localUpdatedAt = legacyUpdatedAt
-        }
-      }
-
+      // Never import an unscoped legacy snapshot into another office automatically.
       let next = remote
       let remoteBase = remote
       let localSyncPending = false
@@ -107,16 +111,20 @@ export function useOfficeData(session) {
         const patch = buildOfficePatch(remote, local, nextAccess)
         if (hasOfficePatch(patch)) {
           try {
-            const saved = await saveWorkspace(workspaceId, patch)
+            const saved = await saveWorkspace(workspaceId, patch,userId)
+            if(!active||currentUser.current!==userId||generation.current!==hydrationGeneration)return
             remoteBase = payloadToOffice(saved.payload || {})
             next = remoteBase
-          } catch {
+          } catch (error) {
+            if(isAccessDenied(error))throw error
             next = local
             localSyncPending = true
           }
         }
       }
 
+      if(!active||currentUser.current!==userId||generation.current!==hydrationGeneration)return
+      activeScope.current={userId,workspaceId,generation:hydrationGeneration}
       hydratedKey.current = `${userId}|${workspaceId}`
       workspaceIdRef.current = workspaceId
       storageScopeRef.current = scope
@@ -137,15 +145,8 @@ export function useOfficeData(session) {
 
     hydrate().catch(error => {
       if (!active) return
-      const fallbackScope = storageScope(userId, requested || 'local')
-      const local = loadOffice(fallbackScope)
-      hydratedKey.current = key
-      storageScopeRef.current = fallbackScope
-      baseOffice.current = structuredClone(local)
-      setOfficeState(local)
-      setReady(true)
-      cloudWriteAllowed.current = false
-      setSync(error?.message ? `Modo local · ${error.message}` : 'Modo local · falha na nuvem')
+      if(currentUser.current!==userId||generation.current!==hydrationGeneration)return
+      lock(isAccessDenied(error)?'Acesso não autorizado. Entre novamente ou solicite acesso.':'Não foi possível validar seu acesso. Reconecte e tente novamente.')
     })
 
     return () => { active = false }
@@ -157,10 +158,11 @@ export function useOfficeData(session) {
 
     let cancelled = false
     async function refresh() {
-      if (dirtyVersion.current > syncedVersion.current || !cloudWriteAllowed.current) return
+      const scope=activeScope.current
+      if(!valid(scope)||!cloudWriteAllowed.current)return
       try {
-        const result = await loadWorkspace(workspaceIdRef.current)
-        if (cancelled || dirtyVersion.current > syncedVersion.current) return
+        const result = await loadWorkspace(scope.workspaceId,scope.userId)
+        if (cancelled || !valid(scope) || dirtyVersion.current > syncedVersion.current) return
         const remote = payloadToOffice(result.payload || {})
         baseOffice.current = structuredClone(remote)
         saveOffice(remote, storageScopeRef.current, { touch: false })
@@ -170,8 +172,8 @@ export function useOfficeData(session) {
         setAccess(nextAccess)
         clearSyncRetry()
         setSync('Sincronizado · equipe')
-      } catch {
-        if (!cancelled) setSync('Conectado · atualização pendente')
+      } catch(error) {
+        if(!cancelled&&valid(scope))lock(isAccessDenied(error)?'Acesso revogado.':'Não foi possível revalidar o acesso. Reconecte e tente novamente.')
       }
     }
 
@@ -192,6 +194,8 @@ export function useOfficeData(session) {
     const userId = session?.user?.id
     if (!ready || !userId || !storageScopeRef.current) return undefined
 
+    const scope=activeScope.current
+    if(!valid(scope))return undefined
     const version = dirtyVersion.current
     const hasLocalMutation = version > syncedVersion.current
     saveOffice(office, storageScopeRef.current, { touch: hasLocalMutation })
@@ -204,6 +208,7 @@ export function useOfficeData(session) {
 
     setSync(retryAttempt.current ? 'Tentando sincronizar novamente…' : 'Salvando para a equipe…')
     const timer = setTimeout(() => {
+      if(!valid(scope))return
       const snapshot = structuredClone(office)
       const patch = buildOfficePatch(baseOffice.current, snapshot, accessRef.current)
       if (!hasOfficePatch(patch)) {
@@ -214,8 +219,9 @@ export function useOfficeData(session) {
       }
 
       writeChain.current = writeChain.current.then(async () => {
-        if (!cloudWriteAllowed.current) return
-        const result = await saveWorkspace(workspaceIdRef.current, patch)
+        if (!cloudWriteAllowed.current || !valid(scope)) return
+        const result = await saveWorkspace(scope.workspaceId, patch,scope.userId)
+        if(!valid(scope))return
         const remote = payloadToOffice(result.payload || {})
         baseOffice.current = structuredClone(remote)
         syncedVersion.current = Math.max(syncedVersion.current, version)
@@ -225,7 +231,9 @@ export function useOfficeData(session) {
           setOfficeState(remote)
           setSync('Sincronizado · equipe')
         }
-      }).catch(() => {
+      }).catch(error => {
+        if(!valid(scope))return
+        if(isAccessDenied(error)){lock('Acesso revogado.');return}
         setSync('Falha ao sincronizar · nova tentativa automática agendada')
         scheduleSyncRetry()
       })
@@ -235,6 +243,7 @@ export function useOfficeData(session) {
   }, [clearSyncRetry, office, ready, scheduleSyncRetry, session?.user?.id, syncRetryTick])
 
   const update = useCallback(recipe => setOfficeState(current => {
+    if(!valid(activeScope.current)||!cloudWriteAllowed.current)return current
     const draft = structuredClone(current)
     recipe(draft)
     dirtyVersion.current += 1
@@ -250,7 +259,9 @@ export function useOfficeData(session) {
 
   const switchWorkspace = useCallback(workspaceId => {
     const id = String(workspaceId || '')
-    if (!id || id === workspaceIdRef.current) return
+    if (!id || id === workspaceIdRef.current || dirtyVersion.current>syncedVersion.current) return
+    if(!accessRef.current.workspaces.some(w=>String(w.id)===id))return
+    generation.current++;activeScope.current=null;cloudWriteAllowed.current=false;setReady(false)
     clearSyncRetry()
     hydratedKey.current = ''
     setWorkspaceRequest(id)
@@ -258,7 +269,10 @@ export function useOfficeData(session) {
 
   const refreshWorkspace = useCallback(async () => {
     if (!workspaceIdRef.current || dirtyVersion.current > syncedVersion.current) return false
-    const result = await loadWorkspace(workspaceIdRef.current)
+    const scope=activeScope.current
+    if(!valid(scope))return false
+    const result = await loadWorkspace(scope.workspaceId,scope.userId)
+    if(!valid(scope))return false
     const remote = payloadToOffice(result.payload || {})
     baseOffice.current = structuredClone(remote)
     saveOffice(remote, storageScopeRef.current, { touch: false })
@@ -272,5 +286,6 @@ export function useOfficeData(session) {
   }, [clearSyncRetry])
 
 
-  return { office, update, ready, sync, access, switchWorkspace, refreshWorkspace }
+  const authorized=ready&&valid(activeScope.current)
+  return { office:authorized?office:payloadToOffice({}), update, ready:authorized, blocked, sync, access:authorized?access:{workspace:null,membership:null,workspaces:[]}, switchWorkspace, refreshWorkspace }
 }
