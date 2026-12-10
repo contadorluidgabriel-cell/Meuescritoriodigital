@@ -112,3 +112,5 @@
     border-radius: 14px 14px 0 0 !important;
   }
 }
+
+.med-sync-recovery{min-height:100dvh;display:grid;place-items:center;padding:20px;background:#f5f7fc;box-sizing:border-box}.med-sync-recovery section{width:min(100%,600px);background:#fff;border:1px solid #dce4ef;border-radius:12px;padding:24px;box-sizing:border-box;color:#172033}.med-sync-recovery h1{font-size:22px;margin:0 0 12px}.med-sync-recovery p{line-height:1.6;font-size:14px;color:#475467}.med-sync-recovery section>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.med-sync-recovery button{padding:10px 14px;border:1px solid #dce4ef;border-radius:8px;background:#fff;color:#172033;cursor:pointer}.med-sync-recovery button:first-child{background:#2456e8;color:white;border-color:#2456e8}
