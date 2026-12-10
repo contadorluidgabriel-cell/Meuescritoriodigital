@@ -120,6 +120,18 @@ await check('process module mobile editor opens without viewport overflow',async
  const rect=await modal.boundingBox()
  assert(rect.x>=-1&&rect.x+rect.width<=391,'process editor extends outside mobile viewport')
 })
+await check('process history is recorded after quick status and visible in details',async()=>{
+ const editor=pr.getByRole('dialog').first()
+ if(await editor.count()) {const close=editor.getByRole('button',{name:/Fechar|Cancelar/i}).first();if(await close.count())await close.click();else await pr.keyboard.press('Escape')}
+ await pr.getByRole('button',{name:'process-quick',exact:true}).click()
+ await pr.getByRole('combobox',{name:/Status da etapa Conferir documentos/}).selectOption('Em andamento')
+ await pr.getByRole('button',{name:'process-workspace',exact:true}).click()
+ await pr.locator('.process-next-card').first().waitFor()
+ await pr.getByRole('button',{name:'Abrir',exact:true}).first().click()
+ await pr.locator('.process-timeline summary').click()
+ assert(await pr.locator('.process-timeline').innerText().then(t=>t.includes('Usuário de teste')&&t.includes('Em andamento')),'history missing after status change')
+ await pr.screenshot({path:'audit-screenshots/process-history-390.png'})
+})
 await pr.close()
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))

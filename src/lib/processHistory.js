@@ -10,14 +10,14 @@ const numericKeys=new Set(['financeiroValor','financeiroParcelas','financeiroMin
 const contractValue=(r,k)=>numericKeys.has(k)?Number(r[k]||0):k==='cobradoAParte'?Boolean(r[k]):k==='financeiroParceiroIds'?Array.isArray(r[k])?r[k].map(String).sort():[]:k==='financeiroPartesParceiros'?(r[k]||[]).map(p=>({parceiroId:String(p.parceiroId),valor:Number(p.valor||0)})).sort((a,b)=>a.parceiroId.localeCompare(b.parceiroId)):text(r[k])
 export function processDeletionError(process,finance=[]){
  if(processHasFinanceHistory(process,finance)||process?.cobrancaGeradaEm)return 'Processo com histórico financeiro não pode ser excluído. Use o cancelamento.'
- if(processIsClosed(process)||process?.historicoMovimentacoes?.length||(process?.protocolos||[]).length||(process?.etapas||[]).some(s=>processStepSettled(s)))return 'Processo com histórico operacional não pode ser excluído. Preserve o registro.'
+ if(processIsClosed(process)||process?.historicoMovimentacoes?.some(r=>(r.eventos||[]).some(e=>e.tipo!=='abertura'))||(process?.protocolos||[]).length||(process?.etapas||[]).some(s=>processStepSettled(s)))return 'Processo com histórico operacional não pode ser excluído. Preserve o registro.'
  return ''
 }
 export function processEditError(previous,next,finance=[]){
  if(!previous)return ''
  if(processIsCancelled(previous)&&!processIsCancelled(next))return 'Processo cancelado: abra um novo processo para retomar o serviço.'
  if(processIsCancelled(previous)&&(!equal(previous.etapas,next.etapas)||!equal(previous.protocolos,next.protocolos)))return 'Etapas e protocolos de processos cancelados não podem ser alterados.'
- if(processHasFinanceHistory(previous,finance)&&contractKeys.some(k=>!equal(contractValue(previous,k),contractValue(next,k))))return 'Já existem cobranças vinculadas. Altere o financeiro diretamente ou use o valor devido no cancelamento.'
+ if(processHasFinanceHistory(previous,finance)&&contractKeys.some(k=>(['clientId','cobradoAParte','financeiroValor'].includes(k)||previous[k]!=null&&previous[k]!=='')&&!equal(contractValue(previous,k),contractValue(next,k))))return 'Já existem cobranças vinculadas. Altere o financeiro diretamente ou use o valor devido no cancelamento.'
  return ''
 }
 export function validateProcessMutation(before={},after={}){
