@@ -1,3 +1,4 @@
+import {isPortalOwner} from '../lib/portalOwner.js'
 import ClientPortalDraft from './ClientPortalDraft.jsx'
 import {useMemo,useState,useEffect,useRef} from 'react'
 import {clientCenterSummary,clientCompetenceCharges,clientProcessCard,safeClientContact} from '../lib/clientCenter.js'
@@ -22,7 +23,7 @@ export default function ClientCenter({client,tasks,processes,obligations,charges
  const summary=useMemo(()=>clientCenterSummary({client,tasks,processes,obligations,charges,outsourcing,day}),[client,tasks,processes,obligations,charges,outsourcing,day])
  const scoped=useMemo(()=>clientCompetenceCharges(charges,period),[charges,period]),totals=period?clientFinanceTotals(scoped,day):financeTotals
  const contact=safeClientContact(client),isActive=client.status!=='Inativo',isPF=summary.kind==='person',recurring=summary.kind==='recurring'||summary.kind==='outsourcing'&&client.relacionamento==='Recorrente'
- const tabs=['overview','finance',...(summary.kind==='outsourcing'?['outsourcing']:[]),'obligations','processes','tasks','history','data','portal']
+ const tabs=['overview','finance',...(summary.kind==='outsourcing'?['outsourcing']:[]),'obligations','processes','tasks','history','data',...(isPortalOwner(access)?['portal']:[])]
  function go(t){setTab(t);setActionMenu(false)}
  return <section className="cc-page" aria-label="Central do Cliente" data-client-id={client.id}>
  <div className="cc-top"><button type="button" aria-label="Voltar à lista de clientes" onClick={onClose}>‹ Clientes</button><div className="cc-neighbors"><button type="button" disabled={!previous} onClick={()=>onSwitch(previous)} aria-label="Cliente anterior">‹</button><button type="button" disabled={!next} onClick={()=>onSwitch(next)} aria-label="Próximo cliente">›</button></div></div>
@@ -39,7 +40,7 @@ export default function ClientCenter({client,tasks,processes,obligations,charges
  {tab==='processes'?<section className="cc-panel"><h2>Processos vinculados</h2><List rows={processes} emptyText="Nenhum processo vinculado." render={p=><ProcessCard key={p.id} process={p} onOpen={onOpenProcess}/>}/></section>:null}
  {tab==='tasks'?<section className="cc-panel"><header><h2>Tarefas vinculadas</h2>{onOpenTasks?<button type="button" onClick={onOpenTasks}>Abrir tarefas</button>:null}</header><List rows={tasks} emptyText="Nenhuma tarefa vinculada." render={t=><article key={t.id}><div className="cc-row"><b>{t.titulo}</b><span className="cc-tag">{t.status||'Pendente'}</span></div><p>Prazo: {date(t.prazo)}</p></article>}/></section>:null}
  {tab==='history'?<section className="cc-panel"><ClientHistory client={client} tasks={tasks} processes={processes} charges={charges} obligations={obligations} update={update}/></section>:null}
- {tab==='portal'?<ClientPortalDraft key={String(access?.workspace?.id||'')+'|'+String(client.id)} client={client} access={access}/>:null}
+ {tab==='portal'&&isPortalOwner(access)?<ClientPortalDraft key={String(access?.workspace?.id||'')+'|'+String(client.id)} client={client} access={access}/>:null}
  {tab==='data'?<section className="cc-panel"><header><h2>Dados cadastrais</h2><button type="button" onClick={onEdit}>Editar cadastro</button></header><dl className="cc-data">{[['Nome / razão social',name(client)],[isPF?'CPF':'CNPJ',client.documento],...(!isPF?[['Nome fantasia',client.fantasia],['Tributação',client.tributacao],['Atividade',client.atividade],['Departamentos',(client.departamentos||[]).join(', ')],['Atendimento',client.perfilAtendimento],['Parceiros',partnerNames]]:[]),['Relacionamento',client.relacionamento],['Status',client.status],['Entrada',date(client.dataEntrada)],...(!isActive?[['Saída',date(client.dataSaida)],['Motivo da saída',client.motivoSaida]]:[]),...(recurring?[['Honorário mensal',money(client.mensalidade)],['Dia de vencimento',client.vencimento]]:[]),['WhatsApp',client.whatsapp],['Telefone',client.telefone],['E-mail',client.email],['Endereço',client.endereco]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||'Não informado'}</dd></div>)}</dl>{responsibility}<h3>Observações internas</h3><p className="cc-pre">{client.observacoes||'Nenhuma observação.'}</p></section>:null}
  </div></section>
 }
