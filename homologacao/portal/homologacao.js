@@ -1,0 +1,180 @@
+const root=document.getElementById('portal')
+const message=document.getElementById('message')
+const logout=document.getElementById('logout')
+const labels={finance:'Financeiro',services:'Serviços',agenda:'Agenda',notices:'Comunicados',documents:'Documentos',requests:'Solicitações'}
+const categories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
+const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
+const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem data'
+let account=null
+let selected=null
+let refreshId=0
+
+function node(tag,text,props={}) {
+  const element=document.createElement(tag)
+  if(text) element.textContent=text
+  return Object.assign(element,props)
+}
+function button(label,action) {
+  const el=node('button',label,{type:'button'})
+  el.addEventListener('click',action)
+  return el
+}
+function field(label,input) {
+  const el=node('label',null,{className:'field'})
+  el.append(node('span',label),input)
+  return el
+}
+const input=(name,type='text',props={})=>node('input',null,{name,type,required:true,...props})
+function say(value='') { message.textContent=value }
+
+async function api(route,body) {
+  const response=await fetch('/api/portal/'+route,body===undefined?{cache:'no-store'}:{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
+  })
+  if(!response.ok) {
+    const error=await response.json()
+    throw Object.assign(Error(error.error),{status:response.status})
+  }
+  return route==='document'?response.blob():response.json()
+}
+
+function signIn(mode='login') {
+  account=null
+  selected=null
+  logout.hidden=true
+  const form=node('form',null,{className:'login-card'})
+  form.append(node('h1',mode==='login'?'Entrar no portal':mode==='activate'?'Definir senha':'Recuperar acesso'))
+  if(mode==='recover') {
+    form.append(node('p','Solicite ao escritório um novo código por um canal já verificado. Depois, escolha Primeiro acesso para definir a senha.'))
+  } else {
+    form.append(field('CPF ou CNPJ',input('document','text',{maxLength:32,autocomplete:'username'})))
+    if(mode==='activate') form.append(field('Código de uso único',input('claim','text',{maxLength:43,autocomplete:'one-time-code'})))
+    form.append(field(mode==='login'?'Senha':'Nova senha',input('password','password',{autocomplete:mode==='login'?'current-password':'new-password'})))
+    if(mode==='activate'){
+      form.append(field('Confirme a nova senha',input('confirm','password',{autocomplete:'new-password'})))
+      form.append(node('p','Use pelo menos 15 caracteres.',{className:'hint'}))
+    }
+    const submit=node('button',mode==='login'?'Entrar':'Salvar senha',{type:'submit',className:'primary'})
+    form.append(submit)
+    form.addEventListener('submit',async event=>{
+      event.preventDefault()
+      const values=Object.fromEntries(new FormData(form))
+      if(mode==='activate' && values.password!==values.confirm){say('As senhas precisam ser iguais.');return}
+      delete values.confirm
+      submit.disabled=true
+      say()
+      try {await api(mode,values);form.reset();await refresh(true)}
+      catch(error){say(error.message)}
+      finally{submit.disabled=false}
+    })
+  }
+  const nav=node('nav')
+  for(const [key,label] of [['login','Entrar'],['activate','Primeiro acesso'],['recover','Recuperar acesso']]){
+    if(key!==mode) nav.append(button(label,()=>{say();signIn(key);root.querySelector('h1').tabIndex=-1;root.querySelector('h1').focus()}))
+  }
+  form.append(nav)
+  root.replaceChildren(form)
+}
+function article(title,...lines) {
+  const el=node('article')
+  el.append(node('h3',title),...lines.filter(Boolean).map(line=>node('p',line)))
+  return el
+}
+async function download(id,control) {
+  control.disabled=true
+  try {
+    const url=URL.createObjectURL(await api('document',{id}))
+    const link=node('a',null,{href:url,download:'documento.pdf'})
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),1000)
+  } catch(error) {
+    say(error.message)
+    if(error.status===401)signIn()
+  } finally {control.disabled=false}
+}
+function requestForm() {
+  const form=node('form')
+  const category=node('select',null,{name:'category',required:true})
+  for (const value of categories) category.append(node('option',value))
+  form.append(field('Categoria',category),field('Assunto',input('title','text',{maxLength:120})),
+    field('Mensagem',node('textarea',null,{name:'body',required:true,maxLength:1500})))
+  const submit=node('button','Enviar solicitação',{type:'submit'})
+  form.append(submit)
+  const id=crypto.randomUUID()
+  form.addEventListener('submit',async event=>{
+    event.preventDefault()
+    submit.disabled=true
+    try {
+      await api('request',{...Object.fromEntries(new FormData(form)),id})
+      form.reset()
+      await refresh()
+      say('Solicitação enviada.')
+    } catch(error) {say(error.message);if(error.status===401)signIn()}
+    finally{submit.disabled=false}
+  })
+  return form
+}
+function render() {
+  logout.hidden=false
+  const heading=node('h1',account.client.name)
+  const modules=Object.keys(labels).filter(key=>account.permissions[key])
+  if(!modules.includes(selected)) selected=modules[0]
+  root.replaceChildren(heading)
+  if(!selected){root.append(node('p','Nenhum módulo disponível para este acesso.'));return}
+  const nav=node('nav')
+  for(const key of modules){
+    const control=button(labels[key],async()=>{selected=key;say();await refresh();root.querySelector('[aria-pressed=true]')?.focus()})
+    control.setAttribute('aria-pressed',String(key===selected))
+    nav.append(control)
+  }
+  const panel=node('section',null,{className:'portal-panel'})
+  panel.append(node('h2',labels[selected]))
+  for(const item of account[selected]) {
+    if(selected==='finance') {
+      panel.append(article(item.description,item.status+' · '+date(item.due),
+        'Cobrança '+currency.format(item.total)+' · Recebido '+currency.format(item.cash)+' · Saldo '+currency.format(item.balance),
+        ...item.payments.map(p=>date(p.date)+' · '+currency.format(p.value))))
+    } else if(selected==='services'){
+      panel.append(article(item.title,item.status+(item.progress===null?'':' · '+item.progress+'%'),item.description))
+    } else if(selected==='agenda'){
+      panel.append(article(item.title,date(item.date),item.category))
+    } else if(selected==='documents'){
+      const entry=article(item.title)
+      const control=button('Baixar '+item.title,()=>download(item.id,control))
+      entry.append(control)
+      panel.append(entry)
+    } else {
+      panel.append(article(item.title,item.status?item.category+' · '+item.status:'',item.body))
+    }
+  }
+  if(!account[selected].length) panel.append(node('p','Nenhum registro disponível.'))
+  if(selected==='notices' && account.reminders.length){
+    panel.append(node('h2','Lembretes'))
+    for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))
+  }
+  if(selected==='requests') panel.append(requestForm())
+  root.append(nav,panel)
+}
+async function refresh(focus=false) {
+  const id=++refreshId
+  try {
+    const data=await api('overview')
+    if(id!==refreshId)return
+    account=data
+    render()
+    if(focus)root.focus()
+  } catch(error) {
+    if(id!==refreshId)return
+    signIn()
+    if(error.status!==401)say(error.message)
+  } finally {
+    if(id===refreshId) root.setAttribute('aria-busy','false')
+  }
+}
+logout.addEventListener('click',async()=>{
+  try {++refreshId;await api('logout',{});say();signIn();root.focus()}
+  catch(error) {say(error.message)}
+})
+window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();void refresh()}})
+void refresh()
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{})

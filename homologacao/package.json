@@ -1,0 +1,16 @@
+{
+  "name": "med-portal-homologacao",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "node seed.mjs",
+    "dev": "node serve.mjs",
+    "test": "node --test portal.test.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "playwright": "1.51.1"
+  }
+}

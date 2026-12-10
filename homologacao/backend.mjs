@@ -1,0 +1,292 @@
+import {createHash, createHmac, randomBytes} from 'node:crypto'
+import {createClient} from '@supabase/supabase-js'
+import pg from 'pg'
+import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPortalIdentity,
+  updatePortalPassword, verifyPortalPassword} from '../supabase/functions/_shared/portal-credentials.mjs'
+import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
+import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
+
+export const bucket = 'portal-v16-homologacao'
+export const cookie = '__Host-med_portal'
+export const ttl = 4 * 60 * 60
+const token = () => randomBytes(32).toString('base64url')
+const hash = value => createHash('sha256').update(value).digest('hex')
+const isToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
+const isPdfName = value => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,110}\.pdf$/i.test(value || '')
+const isUuid = value => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
+const tbl = name => 'med_security.portal_v16_' + name
+
+export class PortalError extends Error {
+  constructor(status, message) { super(message); this.status = status }
+}
+const denied = () => new PortalError(403, 'Acesso indisponível.')
+const bad = message => new PortalError(400, message || 'Confira os dados informados.')
+const credentials = () => new PortalError(401, 'Credenciais inválidas ou acesso indisponível.')
+const first = async (db, sql, values) => (await db.query(sql, values)).rows[0]
+export function authClient(config, key = config.anon) {
+  return createClient(config.api, key, {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+}
+
+export function createBackend(config) {
+  const pool = new pg.Pool({connectionString:config.backendDb, max:8, connectionTimeoutMillis:4000})
+  const service = authClient(config, config.service)
+  const transact = async run => {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query("set local lock_timeout = '5s'")
+      const value = await run(db)
+      await db.query('commit')
+      return value
+    } catch (error) {
+      await db.query('rollback')
+      throw error
+    } finally { db.release() }
+  }
+  const audit = (db, id, userId, event) => db.query(
+    'insert into '+tbl('events')+'(workspace_id,client_id,actor_user_id,event) values ($1,$2,$3,$4)', [office,id,userId,event])
+  const lock = (db, id) => db.query('select pg_advisory_xact_lock(hashtextextended($1,160))', [office+':'+id])
+  const account = (db, id) => first(db,'select * from '+tbl('accounts')+' where workspace_id=$1 and client_id=$2', [office,id])
+  const sessionsOff = (db,id) => db.query('delete from '+tbl('sessions')+' where workspace_id=$1 and client_id=$2', [office,id])
+
+  async function limit(key, max) {
+    const digest = createHmac('sha256',config.limitKey).update(key).digest('hex')
+    const result = await first(pool,'insert into '+tbl('attempts')+` as a(attempt_key,window_start,attempts)
+      values ($1,now(),1) on conflict (attempt_key) do update
+      set attempts=case when a.window_start<=now()-interval '15 minutes' then 1 else least(a.attempts+1,10000) end,
+      window_start=case when a.window_start<=now()-interval '15 minutes' then now() else a.window_start end
+      returning attempts`, [digest])
+    if (result.attempts > max) throw new PortalError(429,'Aguarde alguns minutos e tente novamente.')
+  }
+
+  async function workspaceData(db,id) {
+    const snapshot = await first(db,`select s.payload from public.office_workspace_snapshots s
+      join public.office_workspaces w on w.id=s.workspace_id
+      join public.office_members m on m.workspace_id=w.id and m.user_id=w.owner_user_id
+      where w.id=$1 and m.role='admin' and m.status='active'
+      and not exists(select 1 from med_security.platform_pauses p where p.workspace_id=w.id)`, [office])
+    const clients = rows(snapshot?.payload.med_clientes)
+    const matches = clients.filter(c => String(c?.id) === id)
+    const client = matches.length===1 ? matches[0] : null
+    const docFor = c => normalizePortalDocument(c?.documento ?? c?.cnpj ?? c?.cpf)
+    const document = docFor(client)
+    const eligible = client?.status==='Ativo' && document &&
+      ((client.tipo==='PF' && document.length===11) || (client.tipo==='PJ' && document.length===14)) &&
+      clients.filter(c => docFor(c)===document).length===1
+    return eligible ? {client,document,payload:snapshot.payload} : null
+  }
+
+  async function assertOwner(db,bearer) {
+    if (!bearer || bearer.length>4096) throw denied()
+    const {data:{user},error} = await service.auth.getUser(bearer)
+    if (error || !user || user.app_metadata?.portal_only || user.is_anonymous || !user.email_confirmed_at) throw denied()
+    // getUser verified the token above. Read its session identifier for live DB revocation.
+    const sessionId = JSON.parse(Buffer.from(bearer.split('.')[1],'base64url')).session_id
+    if (!isUuid(sessionId)) throw denied()
+    const member = await first(db,`select w.id from public.office_workspaces w
+      join public.office_members m on m.workspace_id=w.id and m.user_id=w.owner_user_id
+      join auth.sessions s on s.user_id=w.owner_user_id
+      where w.id=$1 and w.owner_user_id=$2 and m.role='admin' and m.status='active'
+      and s.id=$3 and (s.not_after is null or s.not_after>now())
+      and not exists(select 1 from med_security.platform_pauses p where p.workspace_id=w.id)`,[office,user.id,sessionId])
+    if (!member) throw denied()
+    return user
+  }
+
+  function admin(bearer,id,body) {
+    if (!id || id.length>200) throw bad()
+    return transact(async db => {
+      await lock(db,id)
+      const owner = await assertOwner(db,bearer)
+      const current = await account(db,id)
+      const data = await workspaceData(db,id)
+      const op = body.operation
+      if (op==='status') {
+        const publications = current ? await listPublications(db,id) : []
+        const requests = current ? await listRequests(db,id) : []
+        const sources = data ? eligibleSources(data.payload,id) : {services:[],agenda:[]}
+        const documents = data ? await service.storage.from(bucket).list(office+'/'+id,{limit:100}) : null
+        return {eligible:!!data, state:current?.state || 'none', permissions:permissionsFor(current?.permissions),
+          publications, requests, sources:{services:sources.services.map(s=>({id:String(s.id),label:text(s.tipo || s.titulo)||'Serviço'})),
+            agenda:sources.agenda.map(s=>({id:s.id,label:s.internalLabel})),
+            documents:rows(documents?.data).filter(d=>d.id).map(d=>({id:d.name,label:d.name}))}}
+      }
+      if (op==='revoke') {
+        if (!current) throw denied()
+        await db.query('update '+tbl('accounts')+" set state='revoked',claim_hash=null,claim_until=null where workspace_id=$1 and client_id=$2",[office,id])
+        await db.query("update med_security.portal_password_accounts set status='revoked',updated_at=now() where workspace_id=$1 and client_id=$2",[office,id])
+        await sessionsOff(db,id)
+        await audit(db,id,owner.id,op)
+        return {}
+      }
+      if (!data) throw bad('Cliente inativo, documento ausente ou duplicado.')
+      if (op==='issue' || op==='recover') {
+        if (op==='issue' && current?.state==='active') throw bad('Use a recuperação do acesso ativo.')
+        if (op==='recover' && current?.state!=='active') throw bad('Este vínculo precisa de um novo primeiro acesso.')
+        const flags = permissionsFor(body.permissions)
+        const claim = token()
+        await db.query(`insert into med_security.portal_office_links(workspace_id) values ($1) on conflict do nothing`,[office])
+        await db.query(`insert into med_security.portal_password_accounts(workspace_id,client_id,document_key,status,permissions)
+          values ($1,$2,$3,'prepared',$4) on conflict(workspace_id,client_id) do update
+          set document_key=excluded.document_key,status='prepared',permissions=excluded.permissions,updated_at=now()`,[office,id,data.document,flags])
+        await db.query('insert into '+tbl('accounts')+`(workspace_id,client_id,alias,document_key,permissions,state,claim_hash,claim_until)
+          values ($1,$2,$3,$4,$5,'pending',$6,now()+interval '30 minutes') on conflict(workspace_id,client_id)
+          do update set document_key=excluded.document_key,permissions=excluded.permissions,state='pending',
+          claim_hash=excluded.claim_hash,claim_until=excluded.claim_until`,[office,id,current?.alias || generatePortalAlias(),data.document,flags,hash(claim)])
+        await sessionsOff(db,id)
+        await audit(db,id,owner.id,op)
+        return {claim}
+      }
+      if (!current || current.state==='revoked' || current.document_key!==data.document) throw denied()
+      if (op==='permissions') {
+        const flags = permissionsFor(body.permissions)
+        await db.query('update '+tbl('accounts')+' set permissions=$3 where workspace_id=$1 and client_id=$2',[office,id,flags])
+        await db.query('update med_security.portal_password_accounts set permissions=$3,updated_at=now() where workspace_id=$1 and client_id=$2',[office,id,flags])
+      } else if (op==='publish') {
+        const kind=body.kind, title=text(body.title), source=text(body.source,200)
+        const sources = eligibleSources(data.payload,id)
+        const owned = kind==='services' || kind==='agenda' ? sources[kind].some(item=>String(item.id)===source) : false
+        let sourceId = source
+        if (kind==='documents') {
+          if (!isPdfName(source)) throw bad('Selecione um PDF deste cliente.')
+          const listed = await service.storage.from(bucket).list(office+'/'+id,{search:source,limit:100})
+          if (listed.error || !listed.data.some(file=>file.id && file.name===source)) throw denied()
+        } else if (kind==='notices') {
+          sourceId = crypto.randomUUID()
+        } else if (!owned) throw denied()
+        if (!title) throw bad('Informe o título da publicação.')
+        await db.query('insert into '+tbl('publications')+`(workspace_id,client_id,kind,source_id,title,body)
+          values($1,$2,$3,$4,$5,$6) on conflict(workspace_id,client_id,kind,source_id) do update set title=excluded.title,body=excluded.body`,
+          [office,id,kind,sourceId,title,text(body.body,1500)])
+      } else if (op==='unpublish' && isUuid(body.id)) {
+        await db.query('delete from '+tbl('publications')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id])
+      } else if (op==='request-status' && isUuid(body.id) && ['Pendente','Em andamento','Concluída','Cancelada'].includes(body.status)) {
+        await db.query('update '+tbl('requests')+' set status=$4 where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id,body.status])
+      } else throw bad()
+      await audit(db,id,owner.id,op)
+      return {}
+    })
+  }
+
+  const listPublications = (db,id) => db.query('select id,kind,source_id,title,body from '+tbl('publications')+
+    ' where workspace_id=$1 and client_id=$2 order by title,id limit 250',[office,id]).then(r=>r.rows)
+  const listRequests = (db,id) => db.query('select id,category,title,body,status,created_at from '+tbl('requests')+
+    ' where workspace_id=$1 and client_id=$2 order by created_at desc,id limit 100',[office,id]).then(r=>r.rows)
+
+  async function authenticate(mode,body,network) {
+    const doc = normalizePortalDocument(body.document)
+    await limit('ip:'+network,80)
+    await limit('document:'+(doc || '<invalid>'),10)
+    if (!doc) throw credentials()
+    if (mode==='activate' && passwordIssue(body.password,doc)) throw bad(passwordIssue(body.password,doc))
+    const key = await first(pool,'select client_id from '+tbl('accounts')+
+      " where workspace_id=$1 and document_key=$2 and state<>'revoked'",[office,doc])
+    if (!key) throw credentials()
+    return transact(async db => {
+      const id = key.client_id
+      await lock(db,id)
+      const current = await account(db,id)
+      const data = await workspaceData(db,id)
+      if (!current || current.document_key!==doc || data?.document!==doc) throw credentials()
+      const binding = {userId:current.user_id,alias:current.alias,document:doc}
+      if (mode==='activate') {
+        if (current.state!=='pending' || !isToken(body.claim) || current.claim_hash!==hash(body.claim) ||
+            !(new Date(current.claim_until).getTime()>Date.now())) throw credentials()
+        if (binding.userId) {
+          await updatePortalPassword(service.auth.admin,binding,body.password)
+        } else {
+          // A previously persisted alias lets a retry reconcile a provider creation that succeeded
+          // before the database commit. The marker is set only through the Auth Admin API.
+          const marker = hash(office+':'+id+':'+current.alias)
+          const orphan = await first(db,'select id from auth.users where email=$1 and raw_app_meta_data->>\'portal_binding\'=$2',[current.alias,marker])
+          if (orphan) {
+            binding.userId = orphan.id
+            await updatePortalPassword(service.auth.admin,binding,body.password)
+          } else {
+            const result = await service.auth.admin.createUser({
+              email:current.alias,password:body.password,email_confirm:true,app_metadata:{portal_only:true,portal_binding:marker},
+            })
+            binding.userId = result.data?.user?.id
+            if (result.error || !matchesPortalIdentity(result.data?.user,binding)) throw credentials()
+          }
+        }
+        await db.query('update '+tbl('accounts')+" set user_id=$3,state='active',claim_hash=null,claim_until=null where workspace_id=$1 and client_id=$2",
+          [office,id,binding.userId])
+        await audit(db,id,binding.userId,'activate')
+      } else {
+        if (current.state!=='active') throw credentials()
+        try { await verifyPortalPassword(authClient(config).auth,binding,body.password) }
+        catch { throw credentials() }
+      }
+      const session = token()
+      await db.query('delete from '+tbl('sessions')+' where workspace_id=$1 and client_id=$2 and until_at<=now()',[office,id])
+      await db.query('insert into '+tbl('sessions')+" values($1,$2,$3,now()+interval '4 hours')",[hash(session),office,id])
+      return session
+    })
+  }
+
+  async function asClient(session,run) {
+    if (!isToken(session)) throw credentials()
+    return transact(async db => {
+      const key = await first(db,'select client_id from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
+      if (!key) throw credentials()
+      const id=key.client_id
+      await lock(db,id)
+      const current = await first(db,'select a.*,p.permissions as prepared_permissions from '+tbl('accounts')+' a join '+tbl('sessions')+` s
+        using (workspace_id,client_id) join auth.users u on u.id=a.user_id
+        join med_security.portal_password_accounts p on p.workspace_id=a.workspace_id and p.client_id=a.client_id
+        where s.token_hash=$1 and a.workspace_id=$2 and a.client_id=$3 and s.until_at>now()
+        and a.state='active' and p.status='prepared' and p.document_key=a.document_key
+        and u.email=a.alias and u.raw_app_meta_data->'portal_only'='true'::jsonb
+        and u.email_confirmed_at is not null and not coalesce(u.is_anonymous,false)
+        and (u.banned_until is null or u.banned_until<now())`,[hash(session),office,id])
+      const data = current && await workspaceData(db,id)
+      if (!current || data?.document!==current.document_key) throw credentials()
+      // Existing owner draft permissions can additionally revoke the original four modules.
+      const flags=permissionsFor(current.permissions)
+      for(const module of ['finance','services','documents','notices']){
+        flags[module]=flags[module] && current.prepared_permissions?.[module]===true
+      }
+      return run(db,{...current,permissions:flags},data)
+    })
+  }
+
+  function client(session,operation,body={}) {
+    return asClient(session,async(db,current,data)=>{
+      const id=current.client_id
+      if (operation==='overview') {
+        const publications=await listPublications(db,id)
+        const requests=current.permissions.requests===true ? await listRequests(db,id) : []
+        return project(current,data,publications,requests)
+      }
+      if (operation==='request' && current.permissions.requests===true) {
+        const title=text(body.title),message=text(body.body,1500)
+        if (!isUuid(body.id) || !requestCategories.includes(body.category) || !title || !message) throw bad()
+        await db.query('insert into '+tbl('requests')+`(id,workspace_id,client_id,category,title,body)
+          values($1,$2,$3,$4,$5,$6) on conflict(id) do nothing`,[body.id,office,id,body.category,title,message])
+        return {}
+      }
+      if (operation==='document' && current.permissions.documents===true && isUuid(body.id)) {
+        const pub=await first(db,'select source_id from '+tbl('publications')+
+          " where workspace_id=$1 and client_id=$2 and id=$3 and kind='documents'",[office,id,body.id])
+        if (!isPdfName(pub?.source_id)) throw denied()
+        const result=await service.storage.from(bucket).download(office+'/'+id+'/'+pub.source_id)
+        if (result.error || result.data.size>5*1024*1024) throw denied()
+        return Buffer.from(await result.data.arrayBuffer())
+      }
+      throw denied()
+    })
+  }
+
+  async function logout(session) {
+    if (!isToken(session)) return
+    await transact(async db=>{
+      const key = await first(db,'select client_id from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
+      if (!key) return
+      await lock(db,key.client_id)
+      await db.query('delete from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
+    })
+  }
+
+  return {admin,authenticate,client,logout,owner:bearer=>transact(db=>assertOwner(db,bearer)).then(user=>({id:user.id})),close:()=>pool.end()}
+}
