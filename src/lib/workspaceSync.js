@@ -1,7 +1,6 @@
 import { supabase } from './supabase.js'
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from './supabase.js'
 import { deepEqual } from './deepEqual.js'
-import {assertIdentity,assertTenant,scopedPreference,rememberScopedPreference} from './tenantSecurity.js'
 
 export const ACTIVE_WORKSPACE_KEY = 'med_active_workspace_id'
 const arrayNames = new Set(['clients','linkedCompanies','partners','tasks','taskTemplates','processes','obligations','processModels','finance','financeAccounts','financePayables','financeMovements','financeCategories','financeRecurrences','financeClosings','financeCollectionEvents','departments','history'])
@@ -60,16 +59,15 @@ export async function invokeEdgeJson(functionName, {
 
   const text = await response.text().catch(() => '')
   const data = parseEdgeFunctionBody(text)
-  if (!response.ok) throw Object.assign(new Error(edgeFunctionMessageFromBody(data) || fallback),{status:response.status,code:data?.error})
+  if (!response.ok) throw new Error(edgeFunctionMessageFromBody(data) || fallback)
   if (data && typeof data === 'object' && data.error) throw new Error(edgeFunctionMessageFromBody(data) || fallback)
   return data
 }
 
-async function invoke(action, body = {}, expectedUser = '') {
+async function invoke(action, body = {}) {
   const { data: sessionData } = await supabase.auth.getSession()
-  assertIdentity(expectedUser,sessionData.session)
   const token = sessionData.session?.access_token
-  if (!token) throw Object.assign(new Error('Sua sessão expirou. Entre novamente.'),{status:401})
+  if (!token) throw new Error('Sua sessão expirou. Entre novamente.')
   return invokeEdgeJson('office-workspace-web', {
     body: { action, ...body },
     token,
@@ -77,10 +75,10 @@ async function invoke(action, body = {}, expectedUser = '') {
   })
 }
 
-export function preferredWorkspaceId(userId='') { return scopedPreference(localStorage,userId) }
+export function preferredWorkspaceId() { return localStorage.getItem(ACTIVE_WORKSPACE_KEY) || '' }
 export function rememberWorkspace(workspaceId = '') { if (workspaceId) localStorage.setItem(ACTIVE_WORKSPACE_KEY, String(workspaceId)) }
-export async function loadWorkspace(workspaceId = '',userId='') { const data = await invoke('load', { workspace_id: workspaceId || preferredWorkspaceId(userId) },userId); if(userId){assertTenant(userId,workspaceId,data);rememberScopedPreference(localStorage,userId,data.workspace.id)} else if(data?.workspace?.id)rememberWorkspace(data.workspace.id); return data }
-export async function saveWorkspace(workspaceId, patch,userId='') { if(!workspaceId)throw Error('Escritório não identificado.'); const data = await invoke('save', { workspace_id: workspaceId, patch },userId); if(userId)assertTenant(userId,workspaceId,data); return data }
+export async function loadWorkspace(workspaceId = '') { const data = await invoke('load', { workspace_id: workspaceId || preferredWorkspaceId() }); if (data?.workspace?.id) rememberWorkspace(data.workspace.id); return data }
+export async function saveWorkspace(workspaceId, patch) { const data = await invoke('save', { workspace_id: workspaceId, patch }); if (data?.workspace?.id) rememberWorkspace(data.workspace.id); return data }
 export async function loadWorkspaceContext(workspaceId = '') { const data = await invoke('context', { workspace_id: workspaceId || preferredWorkspaceId() }); if (data?.workspace?.id) rememberWorkspace(data.workspace.id); return data }
 export const listWorkspaceMembers = workspaceId => invoke('members', { workspace_id: workspaceId })
 export const listWorkspaceAssignees = workspaceId => invoke('assignees', { workspace_id: workspaceId })
