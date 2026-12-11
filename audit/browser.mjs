@@ -547,6 +547,29 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   assert(!external.length,'external requests '+external.join('; '))
  }finally{await page.close()}
 })
+await check('MED V16.5.3 department folder editor saves, validates, clears and retains on reopening',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'drive-folders',exact:true}).click()
+  const fiscal=page.getByLabel('Pasta Fiscal',{exact:true})
+  const soc=page.getByLabel('Pasta Societário',{exact:true})
+  const save=page.getByRole('button',{name:'Salvar links das pastas'})
+  const url='https://drive.google.com/drive/folders/pasta-sintetica-fiscal'
+  await fiscal.fill('https://example.invalid/pasta');await save.click()
+  await page.getByText('Fiscal: informe um link de pasta do Google Drive.',{exact:true}).waitFor()
+  await fiscal.fill(url+'?usp=sharing');await soc.fill(url);await save.click()
+  await page.getByText('Fiscal: esta pasta já está vinculada a outro campo deste cliente.',{exact:true}).waitFor()
+  await soc.fill('');await save.click()
+  await page.getByText('Links registrados no MED. Aguarde a indicação de sincronização da nuvem.',{exact:true}).waitFor()
+  assert(await fiscal.inputValue()===url,'canonical value not stored')
+  await page.getByRole('button',{name:'partners',exact:true}).click()
+  await page.getByRole('button',{name:'drive-folders',exact:true}).click()
+  assert(await fiscal.inputValue()===url,'folder lost on reopening')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'MED folder editor overflow '+width)}
+  await fiscal.fill('');await save.click();await page.getByText('0 de 5 configuradas',{exact:true}).waitFor()
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
