@@ -1,13 +1,14 @@
-import {financeDisplayTotals,visibleFinance,serviceProgress} from './presentation.mjs'
+import {financeDisplayTotals,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
-const labels={finance:'Financeiro',services:'Serviços',agenda:'Agenda',notices:'Comunicados',documents:'Documentos',requests:'Solicitações'}
+const labels=portalModules
 const categories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
 const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem data'
 let account=null
 let selected=null
+let moreOpen=false
 let refreshId=0
 let financeStatus='all',financePeriod='all',financeTab='charges'
 
@@ -44,6 +45,8 @@ async function api(route,body) {
 function signIn(mode='login',activationCode='') {
   account=null
   selected=null
+  moreOpen=false
+  document.body.classList.remove('portal-signed-in')
   financeStatus='all'
   financePeriod='all'
   financeTab='charges'
@@ -205,24 +208,118 @@ function financeExtras(panel,records){
     else panel.append(node('p','Nenhum serviço recorrente informado no cadastro.'))
   }
 }
+const iconPaths={
+ company:'M3 21h18M5 21V3h14v18M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M10 21v-3h4v3',
+ documents:'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3zM3 10h18',
+ agenda:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-11 4h2m2 0h2m-6 3h2',
+ finance:'M3 6h17v14H3zM3 6l13-3v3m4 5h2v5h-6v-5z',
+ notices:'M3 11v4h4l10 5V6L7 11zm4 4 2 5m11-8h2',
+ services:'M3 4h6v6H3zm12 10h6v6h-6zM9 7h7a2 2 0 0 1 2 2v5M6 10v7h9',
+ obligations:'M8 4h8v3H8zM8 5H5v16h14V5h-3m-8 9 2 2 4-5m-6 7h7',
+ more:'M4 12h1m6 0h1m6 0h1',
+ arrow:'m9 18 6-6-6-6',
+ copy:'M8 8h12v12H8zM16 8V4H4v12h4'
+}
+function glyph(key){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false')
+ path.setAttribute('d',iconPaths[key]||iconPaths.arrow);svg.append(path);return svg
+}
+async function navigate(key){
+ if(!portalNavigation(account?.permissions).includes(key))return
+ selected=key;moreOpen=false;say();await refresh()
+ root.querySelector('.portal-panel h2, .company-title')?.focus()
+}
+function portalNav(modules){
+ const nav=node('nav',null,{className:'portal-module-nav'})
+ nav.setAttribute('aria-label','Módulos disponíveis')
+ const primary=['company','documents','agenda','finance'].filter(k=>modules.includes(k))
+ const rest=modules.filter(k=>!primary.includes(k))
+ const item=key=>{
+  const control=button('',()=>navigate(key))
+  control.append(glyph(key),node('span',labels[key]))
+  control.dataset.module=key;control.setAttribute('aria-pressed',String(key===selected))
+  control.setAttribute('aria-label',labels[key]);return control
+ }
+ for(const key of primary)nav.append(item(key))
+ if(rest.length){
+  const more=button('',()=>{moreOpen=!moreOpen;menu.classList.toggle('is-open',moreOpen);more.setAttribute('aria-expanded',String(moreOpen));if(moreOpen)menu.querySelector('button')?.focus()})
+  more.className='portal-more-toggle';more.append(glyph('more'),node('span','Mais'))
+  more.setAttribute('aria-expanded',String(moreOpen));more.setAttribute('aria-controls','portal-more-menu')
+  const menu=node('div',null,{className:'portal-more-menu'+(moreOpen?' is-open':''),id:'portal-more-menu'})
+  for(const key of rest)menu.append(item(key))
+  menu.addEventListener('keydown',e=>{if(e.key==='Escape'){moreOpen=false;menu.classList.remove('is-open');more.setAttribute('aria-expanded','false');more.focus()}})
+  nav.append(more,menu)
+ }
+ return nav
+}
+function infoRow(label,value){
+ const row=node('div',null,{className:'company-info-row'})
+ row.append(node('dt',label),node('dd',value||'Não informado'));return row
+}
+function companySection(title,fields){
+ const card=node('section',null,{className:'company-card'})
+ card.append(node('h3',title))
+ const dl=node('dl');for(const [label,value] of fields)dl.append(infoRow(label,value))
+ card.append(dl);return card
+}
+function companyHome(){
+ const c=account.client||{},isPF=c.type==='PF'
+ const wrap=node('section',null,{className:'company-home'})
+ const title=node('h2',isPF?'Meu cadastro':'Minha Empresa',{className:'company-title',tabIndex:-1})
+ wrap.append(title,node('p','Sua central de informações com o escritório.',{className:'company-subtitle'}))
+ const hero=node('section',null,{className:'company-hero'})
+ const top=node('div',null,{className:'company-hero-top'})
+ const emblem=node('div',null,{className:'company-emblem'});emblem.append(glyph('company'))
+ const identity=node('div',null,{className:'company-identity'})
+ identity.append(node('span',isPF?'PESSOA FÍSICA':'IDENTIFICAÇÃO DA EMPRESA',{className:'company-kicker'}),node('h1',c.name||'Cliente'))
+ if(c.tradeName&&c.tradeName!==c.name)identity.append(node('p',c.tradeName))
+ top.append(emblem,identity);hero.append(top)
+ const docs=node('div',null,{className:'company-document'})
+ const doc=node('div');doc.append(node('span',isPF?'CPF (parcial)':'CNPJ'),node('strong',c.document||'Não informado'));docs.append(doc)
+ if(!isPF&&c.document){
+  const copy=button('',async()=>{try{await navigator.clipboard.writeText(c.document);say('CNPJ copiado.')}catch{say('Selecione o CNPJ para copiar manualmente.')}})
+  copy.append(glyph('copy'),node('span','Copiar'));copy.setAttribute('aria-label','Copiar CNPJ');docs.append(copy)
+ }
+ hero.append(docs)
+ const tags=node('div',null,{className:'company-tags'})
+ if(c.officeStatus)tags.append(node('span','Cadastro no escritório: '+c.officeStatus,{className:'company-status'}))
+ if(c.regime)tags.append(node('span',c.regime))
+ hero.append(tags,node('p','Informações do cadastro do escritório, não consulta à Receita Federal.',{className:'company-disclaimer'}))
+ wrap.append(hero)
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem'}).format(new Date())
+ const summary=portalHomeSummary(account,today)
+ if(summary.length){
+  const section=node('section',null,{className:'company-overview'})
+  section.append(node('h3','Seu escritório em resumo'))
+  const cards=node('div',null,{className:'company-summary-grid'})
+  for(const item of summary){
+   const control=button('',()=>navigate(item.key));control.className='company-summary-card'
+   const top=node('div',null,{className:'company-summary-top'});top.append(glyph(item.key),glyph('arrow'))
+   const value=item.kind==='money'?currency.format(item.value):item.kind==='date'?(item.value?date(item.value):'Sem prazo'):String(item.value)
+   control.append(top,node('span',item.label,{className:'company-summary-label'}),node('strong',value),node('small',item.detail));control.setAttribute('aria-label','Abrir '+labels[item.key]);cards.append(control)
+  }
+  section.append(cards);wrap.append(section)
+ }
+ const fields=node('div',null,{className:'company-data-grid'})
+ const registration=isPF?[['Nome',c.name]]:[['Razão social',c.name],['Nome fantasia',c.tradeName],['Tributação',c.regime],['Atividade',c.activity]]
+ fields.append(companySection('Dados cadastrais',registration),companySection('Endereço e contato',[['Endereço',c.address],['E-mail',c.email],['Telefone',c.phone]]),companySection('Relacionamento com o escritório',[['Escritório','Contador Luid Gabriel'],['Tipo de atendimento',c.relationship],['Cliente desde',c.since?date(c.since):'']]))
+ wrap.append(fields,node('p','Os dados são mantidos pelo escritório. Caso identifique alguma divergência, fale com seu contador.',{className:'company-subtitle'}))
+ return wrap
+}
 function render() {
   logout.hidden=false
-  const heading=node('h1',account.client.name)
-  const modules=Object.keys(labels).filter(key=>account.permissions[key])
-  if(!modules.includes(selected)) selected=modules[0]
-  const intro=node('div',null,{className:'portal-account-heading'})
-  intro.append(node('p','PORTAL DO CLIENTE',{className:'eyebrow'}),heading,node('p','Acompanhe as informações disponibilizadas pelo escritório.',{className:'portal-muted'}))
-  root.replaceChildren(intro)
-  if(!selected){root.append(node('p','Nenhum módulo disponível para este acesso.'));return}
-  const nav=node('nav',null,{className:'portal-module-nav'})
-  nav.setAttribute('aria-label','Módulos disponíveis')
-  for(const key of modules){
-    const control=button(labels[key],async()=>{selected=key;say();await refresh();root.querySelector('[aria-pressed=true]')?.focus()})
-    control.setAttribute('aria-pressed',String(key===selected))
-    nav.append(control)
-  }
-  const panel=node('section',null,{className:'portal-panel'})
-  panel.append(node('h2',labels[selected]))
+  document.body.classList.add('portal-signed-in')
+  const modules=portalNavigation(account.permissions)
+  if(!modules.includes(selected))selected='company'
+  const shell=node('div',null,{className:'portal-shell'})
+  const nav=portalNav(modules)
+  shell.append(nav)
+  const panel=node('section',null,{className:selected==='company'?'portal-main':'portal-panel portal-main'})
+  if(selected==='company'){panel.append(companyHome());shell.append(panel);root.replaceChildren(shell);return}
+  const intro=node('div',null,{className:'portal-page-intro'})
+  intro.append(node('span',account.client.name,{className:'portal-muted'}),node('h2',labels[selected],{tabIndex:-1}))
+  panel.append(intro)
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod):[]):records
@@ -241,6 +338,9 @@ function render() {
       panel.append(entry)
     } else if(selected==='agenda'){
       panel.append(article(item.title,date(item.date),item.category))
+    } else if(selected==='obligations'){
+      const entry=article(item.title,'Situação: '+item.status,'Competência: '+(item.competence?item.competence.split('-').reverse().join('/'):'Não informada'),'Prazo: '+date(item.due))
+      panel.append(entry)
     } else if(selected==='documents'){
       const entry=article(item.title)
       const control=button('Baixar '+item.title,()=>download(item.id,control))
@@ -266,8 +366,9 @@ function render() {
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))
   }
-  if(selected==='requests') panel.append(requestForm())
-  root.append(nav,panel)
+  // Legacy requests remain stored; the customer navigation uses the seven approved modules.
+  shell.append(panel)
+  root.replaceChildren(shell)
 }
 async function refresh(focus=false) {
   const id=++refreshId

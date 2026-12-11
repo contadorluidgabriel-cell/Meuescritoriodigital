@@ -1,3 +1,4 @@
+import {companyPortalProfile,companyPortalObligations} from './company-portal.mjs'
 import {financePortalData} from './finance-portal.mjs'
 import {directPreviewProcesses, previewService} from '../src/lib/portalAdminPreview.js'
 import {directObligationChoices, preparationAgenda, preparationReminders, requestCategories} from '../src/lib/portalPreparation.js'
@@ -36,11 +37,12 @@ export function project(account, data, publications, requests) {
   })
   const agenda=permissions.agenda ? preparationAgenda(finance, obligations) : []
   return {
-    client:{name:text(client.razao || client.nome || client.fantasia, 200) || 'Cliente'},
+    client:companyPortalProfile(client),
     permissions,
     ...financial,
     services,
     agenda,
+    obligations:companyPortalObligations(permissions,obligations),
     reminders:permissions.agenda && permissions.notices ? preparationReminders(agenda,day()) : [],
     notices:permissions.notices ? active('notices').map(p => ({id:p.id,title:p.title,body:p.body})) : [],
     driveFolderUrl:permissions.documents ? clientDriveLink(data) : null,

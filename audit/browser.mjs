@@ -460,7 +460,7 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
  const errors=[],external=[]
  page.on('pageerror',e=>errors.push(e.message))
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})
- const overview={client:{name:'Cliente sintético'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
+ const overview={client:{name:'Cliente sintético',type:'PJ',document:'12.345.678/0001-90',tradeName:'Empresa de exemplo',regime:'MEI',activity:'Comércio',officeStatus:'Ativo',since:'2026-01-01'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
   {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,id:'f1',invoiceAvailable:true,payments:[{date:'2026-12-03',value:130}]},
   {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]}
  ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',agenda:[],notices:[],requests:[],reminders:[]}
@@ -469,6 +469,15 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
   await page.getByRole('heading',{name:'Cliente sintético',exact:true}).waitFor()
   assert(await page.getByRole('button',{name:'Agenda',exact:true}).count()===0,'unauthorized module shown')
+  assert(await page.getByRole('heading',{name:'Minha Empresa',exact:true}).isVisible(),'home not default')
+  assert(await page.getByText('12.345.678/0001-90',{exact:true}).isVisible(),'CNPJ missing')
+  assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'obligations without agenda permission')
+  for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 company overflow '+width)
+   await page.screenshot({path:'audit-screenshots/v1652-company-'+width+'.png',fullPage:true})
+  }
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844})
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 finance overflow '+width)
@@ -488,13 +497,25 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   assert(await page.getByRole('heading',{name:'Honorários contábeis',exact:true}).count()===0,'status filter not applied')
   await page.getByLabel('Competência',{exact:true}).selectOption('2026-12')
   await page.getByText('Nenhuma cobrança corresponde aos filtros.',{exact:true}).waitFor()
-  await page.getByRole('button',{name:'Serviços',exact:true}).click()
+  await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
   await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
   await page.getByRole('button',{name:'Documentos',exact:true}).click()
   await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).waitFor()
   assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).getAttribute('rel')==='noopener noreferrer','unsafe external navigation')
   await page.setViewportSize({width:320,height:844})
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 documents overflow')
+  await page.getByRole('button',{name:'Mais',exact:true}).click()
+  await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
+  await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
+  await page.getByRole('button',{name:'Minha Empresa',exact:true}).click()
+  await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  overview.permissions={agenda:true};overview.obligations=[{id:'ob',title:'Obrigação de exemplo',status:'Pendente',due:'2026-12-20',competence:'2026-12'}];overview.agenda=[{title:'Obrigação de exemplo',category:'Obrigação',date:'2026-12-20',status:'unknown'}]
+  await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Financeiro',exact:true}).count()===0,'revoked finance nav shown')
+  assert(await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).count()===0,'revoked finance summary shown')
+  await page.getByRole('button',{name:'Mais',exact:true}).click()
+  await page.getByRole('button',{name:'Obrigações',exact:true}).click()
+  await page.getByRole('heading',{name:'Obrigação de exemplo',exact:true}).waitFor()
   assert(!errors.length,'page errors '+errors.join('; '))
   assert(!external.length,'external requests '+external.join('; '))
  }finally{await page.close()}
