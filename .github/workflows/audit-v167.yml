@@ -1,0 +1,36 @@
+name: MED - Auditoria visual V16
+on:
+  push:
+    branches: [med-v16-7-auditoria]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verificar Node
+        run: node --version
+      - name: Restaurar dependências
+        run: |
+          node scripts/restore-lockfile.mjs
+          npx -y pnpm@11.19.0 install --frozen-lockfile
+          npm ci --prefix homologacao
+      - name: Compilar fontes e validar regressão
+        run: |
+          npx -y pnpm@11.19.0 build
+          npx -y pnpm@11.19.0 test
+          node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs homologacao/release/*.test.mjs
+      - name: Preparar Chromium
+        run: node homologacao/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Auditoria visual local
+        env:
+          MED_AUDIT_INSTALL_BROWSER: "false"
+        run: node audit/run-browser.mjs

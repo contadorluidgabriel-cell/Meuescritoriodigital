@@ -1,6 +1,6 @@
 // Communication uses direct records only. Backend rechecks the saved source before publishing.
 import {safeClientContact} from './clientCenter.js'
-import {taskCompletionBlocker} from './taskProgress.js'
+import {taskCompletionBlocker,quantitativeTaskError} from './taskProgress.js'
 import {processStepSettled,orderedProcessSteps} from './processPlanning.js'
 import {normalizedObligationLinkQuantity} from './obligationQuantity.js'
 const rows=v=>Array.isArray(v)?v:[]
@@ -9,6 +9,10 @@ const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim
 const direct=r=>r&&typeof r==='object'&&!r.deletedAt&&!r.terceirizado&&(!r.entityType||r.entityType==='client')&&(!r.entidadeTipo||['cliente','client','direto'].includes(r.entidadeTipo))
 export function communicationClient(clients,clientId,record){
  const key=id(clientId);if(!key||record&&!direct(record))return null
+ if(record){
+  const owners=[record.clientId,record.clienteId].filter(v=>v!==undefined&&v!==null&&v!=='')
+  if(!owners.length||owners.some(v=>id(v)!==key))return null
+ }
  const matches=rows(clients).filter(c=>id(c?.id)===key)
  return matches.length===1&&matches[0].status==='Ativo'&&matches[0].perfilAtendimento!=='Terceirizador'?matches[0]:null
 }
@@ -26,8 +30,14 @@ export function completedCommunicationSource(payload,clientId,kind,sourceId){
   return !r.quantitativo||normalizedObligationLinkQuantity(links[0],true).status==='Concluída'
  }
  if(id(r.clientId)!==key||!done(r.status))return false
- if(kind==='task')return !taskCompletionBlocker(r)
- return orderedProcessSteps(r).filter(s=>s.ativa!==false).every(processStepSettled)
+ if(kind==='task'){
+  if(r.subtarefas!=null&&(!Array.isArray(r.subtarefas)||r.subtarefas.some(s=>!s||typeof s!=='object'||Array.isArray(s))))return false
+  if(r.quantitativo&&quantitativeTaskError(r))return false
+  return !taskCompletionBlocker(r)
+ }
+ if(!Array.isArray(r.etapas)||r.etapas.some(s=>!s||typeof s!=='object'||Array.isArray(s)))return false
+ const steps=orderedProcessSteps(r)
+ return steps.length>0&&steps.every(processStepSettled)
 }
 export const communicationModels=Object.freeze([
  {title:'Solicitar documentos',message:'Olá! Poderia enviar os documentos necessários para darmos continuidade ao atendimento?',action:'',department:'Geral'},

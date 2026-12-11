@@ -1,8 +1,8 @@
-import {chromium} from '/tmp/med-audit/node_modules/playwright/index.mjs'
+import {chromium} from '../homologacao/node_modules/playwright/index.mjs'
 import {mkdir} from 'node:fs/promises'
 import {readFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']})
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--no-proxy-server']})
 await mkdir('audit-screenshots',{recursive:true})
 const failures=[],results=[]
 async function check(name,fn){try{await fn();results.push({name,ok:true});console.log('VISUAL PASS '+name)}catch(e){failures.push(name);results.push({name,ok:false,error:e.message});console.log('VISUAL FAIL '+name+': '+e.message)}}
@@ -957,6 +957,37 @@ await check('V16.6.4 optional completion communication and explicit confirmation
   assert(await page.getByTestId('published-count').textContent()==='1','duplicate notification')
  }finally{await page.close()}
 })
+
+await check('V16.6.5 installation guide: Android, iOS, native prompt and no customer data',async()=>{
+ for(const [userAgent,title] of [['Mozilla/5.0 (Linux; Android 13) Chrome/130.0.0.0','Instalar no Android'],['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/605.1.15','Instalar no iPhone ou iPad']]){
+  const context=await browser.newContext({viewport:{width:390,height:844},userAgent,serviceWorkers:'block'})
+  const page=await context.newPage(),errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('**/api/portal/overview',r=>r.fulfill({status:401,json:{error:'Credenciais'}}))
+  try{
+   await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+   await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+   await page.getByRole('heading',{name:title,exact:true}).waitFor()
+   for(const width of [320,390,768,1440]){
+    await page.setViewportSize({width,height:844})
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'installation overflow '+width)
+   }
+   await page.evaluate(()=>{
+    window.__testInstallCalls=0
+    const event=new Event('beforeinstallprompt',{cancelable:true})
+    Object.defineProperty(event,'prompt',{value:async()=>{window.__testInstallCalls++}})
+    Object.defineProperty(event,'userChoice',{value:Promise.resolve({outcome:'accepted'})})
+    window.dispatchEvent(event)
+   })
+   await page.getByRole('button',{name:'Instalar aplicativo',exact:true}).click()
+   assert(await page.evaluate(()=>window.__testInstallCalls)===1,'native prompt not invoked once')
+   await page.getByText('Solicitação de instalação aceita. Confira se o ícone apareceu.',{exact:true}).waitFor()
+   assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'install persisted private data')
+   assert(!errors.length,'runtime '+errors.join('; '))
+  }finally{await context.close()}
+ }
+})
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
