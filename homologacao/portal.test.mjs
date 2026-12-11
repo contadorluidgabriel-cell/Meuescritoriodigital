@@ -71,7 +71,7 @@ test('Supabase real em homologação: administração, ciclo de acesso, seis mó
     assert.equal((await call('overview',{session:b})).val.client.name,config.clients[1].razao)
   })
   await t.test('serviços, agenda, financeiro e publicações só do cliente direto',async()=>{
-    const pub=(clientId,kind,source,title)=>adm('publish',clientId,{kind,source,title})
+    const pub=(clientId,kind,source,title)=>adm('publish',clientId,{kind,source,title,...(kind==='notices'?{body:'Mensagem sintética'}:{})})
     assert.equal((await pub('cliente-a','services','b-service','Serviço de outro cliente')).status,403)
     for (const [kind,source,title] of [
       ['services','a-service','Serviço publicado Alfa'],

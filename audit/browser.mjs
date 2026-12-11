@@ -781,6 +781,22 @@ await check('V16.6.0 delayed finance download is discarded after logout and offl
   assert(await page.getByText('Cliente auditoria sintético',{exact:true}).count()===0,'offline retained private DOM')
  }finally{resolveDownload?.();await page.close()}
 })
+await check('V16.6.0 PWA registers worker and offline navigation renders no customer data',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'})
+ const page=await context.newPage()
+ try{
+  await page.route('**/api/portal/overview',r=>r.fulfill({json:{client:{name:'Cliente PWA sintético',type:'PJ'},permissions:{},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[]}}))
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente PWA sintético'}).waitFor()
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000})
+  const manifest=await page.evaluate(async()=>await (await fetch('./manifest.webmanifest')).json())
+  assert(manifest.display==='standalone'&&manifest.icons.some(i=>i.sizes==='192x192')&&manifest.icons.some(i=>i.sizes==='512x512'),'install manifest incomplete')
+  assert(await page.evaluate(async()=>!(await caches.keys()).length),'unexpected private cache')
+  await context.setOffline(true)
+  await page.reload({waitUntil:'domcontentloaded'})
+  await page.getByRole('heading',{name:'Sem conexão',exact:true}).waitFor()
+  assert(await page.getByText('Cliente PWA sintético',{exact:true}).count()===0,'offline page leaked name')
+ }finally{await context.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

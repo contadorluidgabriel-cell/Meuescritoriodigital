@@ -92,6 +92,10 @@ const server=createHttpServer(async(req,res)=>{
     const body=await readJson(req)
     if (route==='owner') {
       send(res,await backend.owner(bearer))
+    } else if (route==='admin'&&['notice-list','notice-create','notice-publish','notice-archive'].includes(body.operation)) {
+      send(res,await backend.noticeAdmin(bearer,body))
+    } else if (route==='notice-read') {
+      send(res,await backend.client(session(req),route,body))
     } else if (route==='admin') {
       send(res,await backend.admin(bearer,typeof body.clientId==='string'?body.clientId:'',body))
     } else if (route==='login' || route==='activate') {

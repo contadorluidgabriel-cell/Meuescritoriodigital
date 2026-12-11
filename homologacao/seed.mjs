@@ -93,6 +93,8 @@ try {
     grant select,insert,update on med_security.portal_v16_accounts, med_security.portal_v16_requests to med_portal_local;
     grant select,insert,update,delete on med_security.portal_v16_sessions,med_security.portal_v16_attempts,med_security.portal_v16_publications to med_portal_local;
     grant insert on med_security.portal_v16_events to med_portal_local;`)
+  await db.query(assets('homologacao/release/notice-deliveries-v1657.sql').replaceAll('med_portal_runtime','med_portal_local'))
+  await db.query(assets('homologacao/release/consolidation-v1660.sql'))
   const tables=['public.office_workspaces','public.office_members','public.office_workspace_snapshots','med_security.platform_pauses',
     'med_security.portal_office_links','med_security.portal_password_accounts','med_security.portal_v16_accounts','med_security.portal_v16_requests',
     'med_security.portal_v16_sessions','med_security.portal_v16_publications']

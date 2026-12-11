@@ -59,3 +59,7 @@ A consulta ao Supabase encontrou a organização no plano gratuito e nenhuma bra
 No Drive, mantenha cada pasta como **Restrita** e adicione o e-mail Google do cliente com a permissão **Leitor**. Na ficha desse cliente no MED, preencha o campo Google Drive com o link da pasta e habilite a permissão Documentos. O portal exibe um botão para abrir a pasta. Esse caminho dispensa projeto no Google Cloud, token do Drive e uma cópia dos arquivos no Supabase.
 
 Ao revogar o vínculo no MED, o botão deixa de aparecer. Para revogar também o acesso de quem já guardou o link, remova o e-mail do cliente na tela de compartilhamento do Drive.
+
+## Atualização V16.6.0 do ambiente local
+
+Novas instâncias criadas por seed.mjs incluem a tabela de comunicados (papel local) e a proteção do vínculo de documento. Para uma instância local antiga, confira o esquema primeiro e aplique as migrações faltantes em transação, substituindo med_portal_runtime por med_portal_local na migração de comunicados. Não execute o seed em uma instância que já tenha dados. O roteiro legado de navegador anterior à V16.5 não representa a navegação atual; a suíte audit/browser.mjs é a regressão de interface atual. A suíte integrada portal.test.mjs requer Docker, Auth e Storage locais; não equivale ao CI simulado.
