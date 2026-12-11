@@ -237,3 +237,23 @@ export function portalNotifications(account={},today=portalToday()){
  if(p.services===true)for(const item of portalServiceList(account,'active'))if(item.id&&item.status==='Aguardando cliente')add('service|'+item.id,'services',item.title,'O escritório aguarda informações suas. Consulte o serviço.',80)
  return items.sort((a,b)=>b.priority-a.priority||String(a.date).localeCompare(String(b.date))||a.id.localeCompare(b.id))
 }
+
+
+/** Device-only install guidance. No account data or credentials are required. */
+export function portalInstallMode({userAgent='',platform='',maxTouchPoints=0,standalone=false,canPrompt=false}={}){
+ if(standalone)return 'installed'
+ if(canPrompt)return 'native'
+ const ua=String(userAgent),os=String(platform)
+ if(/iPhone|iPad|iPod/i.test(ua)||(/Mac/i.test(os)&&Number(maxTouchPoints)>1))return 'ios'
+ if(/Android/i.test(ua))return 'android'
+ return 'desktop'
+}
+export function portalInstallGuide(mode){
+ switch(mode){
+ case 'installed':return {title:'Portal instalado',description:'Você está usando o Portal em uma janela de aplicativo.',steps:[]}
+ case 'native':return {title:'Instalar o Portal',description:'Abra pelo ícone na tela inicial, sem precisar digitar o endereço.',steps:[],native:true}
+ case 'ios':return {title:'Instalar no iPhone ou iPad',description:'Abra o endereço oficial no Safari.',steps:['Toque em Compartilhar.','Selecione Adicionar à Tela de Início. Se disponível, ative Abrir como App.','Toque em Adicionar e abra o Portal pelo ícone.']}
+ case 'android':return {title:'Instalar no Android',description:'Abra o endereço oficial no Chrome ou em outro navegador compatível.',steps:['Abra o menu do navegador (⋮).','Escolha Instalar aplicativo ou Adicionar à tela inicial, conforme o navegador.','Confirme e abra o Portal pelo ícone.']}
+ default:return {title:'Instalar no computador',description:'Use o Chrome ou Edge, se oferecer a opção de instalação.',steps:['Procure o ícone de instalação na barra de endereço ou a opção Aplicativos no menu.','Selecione Instalar. Se a opção não aparecer, salve o endereço nos favoritos.']}
+ }
+}
