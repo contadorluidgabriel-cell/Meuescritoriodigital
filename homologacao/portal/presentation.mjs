@@ -114,3 +114,9 @@ export function agendaMonthEvents(account={},month,today=portalToday()){
  }
  return events.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'pt-BR'))
 }
+
+export function serviceGroup(status){return status==='Concluído'?'completed':status==='Cancelado'?'cancelled':'active'}
+export function portalServiceList(account={},filter='active'){
+ if(account.permissions?.services!==true)return []
+ return rows(account.services).filter(s=>s&&typeof s.title==='string'&&(filter==='all'||serviceGroup(s.status)===filter))
+}

@@ -642,6 +642,27 @@ await check('V16.5.4 agenda month navigation, permissions, categories and bounde
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await page.close()}
 })
+await check('V16.5.5 service tracking, timeline, history and permission gate',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente serviços sintético',type:'PJ'},permissions:{services:true},finance:[],agenda:[],documents:[],notices:[],reminders:[],services:[{id:'p1',title:'Regularização de exemplo',description:'Mensagem pública',status:'Aguardando cliente',progress:50,done:1,total:2,currentStep:2,next:'Entre em contato com o escritório para verificar a pendência.',steps:[{number:1,status:'Concluída',current:false},{number:2,status:'Aguardando cliente',current:true}]},{id:'p2',title:'Serviço finalizado',status:'Concluído',progress:100,done:2,total:2,steps:[]},{id:'p3',title:'Serviço cancelado',status:'Cancelado',progress:25,steps:[]}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente serviços sintético'}).waitFor()
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
+  assert(await page.locator('.service-card').count()===1,'default active filter')
+  assert(await page.getByText('Etapa atual: 2 de 2',{exact:true}).isVisible(),'current stage missing')
+  await page.getByText('Acompanhar etapas',{exact:true}).click();assert(await page.locator('.service-step.current').isVisible(),'timeline missing')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'services overflow '+width);await page.screenshot({path:'audit-screenshots/services-v1655-'+width+'.png',fullPage:true})}
+  await page.getByRole('button',{name:'Concluídos',exact:true}).click();await page.getByRole('heading',{name:'Serviço finalizado',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Cancelados',exact:true}).click();await page.getByRole('heading',{name:'Serviço cancelado',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Todos',exact:true}).click();assert(await page.locator('.service-card').count()===3,'missing history')
+  assert(requests===1,'local service filters triggered network')
+  overview.permissions={};await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor();assert(await page.getByRole('button',{name:'Serviços e Processos',exact:true}).count()===0,'revoked service navigation')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

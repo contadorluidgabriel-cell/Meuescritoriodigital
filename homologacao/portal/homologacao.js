@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -18,6 +18,8 @@ function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{
 let financeStatus='payable',financePeriod='all',financeTab='charges'
 let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=30
 const AGENDA_PAGE_SIZE=30
+let serviceFilter='active',serviceLimit=20
+const expandedServices=new Set()
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -57,6 +59,7 @@ function signIn(mode='login',activationCode='') {
   moreOpen=false
   document.body.classList.remove('portal-signed-in')
   financeStatus='payable'
+  serviceFilter='active';serviceLimit=20;expandedServices.clear()
   agendaMonth='';agendaCategory='all';agendaDay='';agendaLimit=AGENDA_PAGE_SIZE
   renderedDay=''
   financePeriod='all'
@@ -414,6 +417,58 @@ function renderAgenda(panel){
  wrapper.append(node('p','Os honorários são cobranças do escritório. Prazos tributários de referência não confirmam débito, pagamento ou entrega. Confira as guias e eventuais prorrogações com o contador.',{className:'portal-muted agenda-footnote'}))
  panel.append(wrapper)
 }
+function renderServices(panel){
+ const all=portalServiceList(account,'all'),active=portalServiceList(account,'active'),completed=portalServiceList(account,'completed'),cancelled=portalServiceList(account,'cancelled')
+ const wrap=node('section',null,{className:'portal-services-center'})
+ wrap.append(node('p','Acompanhe os serviços disponibilizados pelo escritório. As informações refletem o andamento registrado no MED.',{className:'portal-muted'}))
+ const stats=node('div',null,{className:'service-stats'})
+ for(const [label,count] of [['Em acompanhamento',active.length],['Concluídos',completed.length],['Cancelados',cancelled.length]]){
+  const card=node('div',null,{className:'service-stat'});card.append(node('span',label),node('strong',String(count)));stats.append(card)
+ }
+ wrap.append(stats)
+ const tabs=node('nav',null,{className:'service-tabs'});tabs.setAttribute('aria-label','Situação dos serviços')
+ for(const [key,label] of [['active','Em andamento'],['completed','Concluídos'],['cancelled','Cancelados'],['all','Todos']]){
+  const control=button(label,()=>{serviceFilter=key;serviceLimit=20;render();root.querySelector('.service-tabs [aria-pressed=true]')?.focus()});control.setAttribute('aria-pressed',String(serviceFilter===key));tabs.append(control)
+ }
+ wrap.append(tabs)
+ const visible=portalServiceList(account,serviceFilter)
+ if(!visible.length)wrap.append(node('p',all.length?'Nenhum serviço nesta situação.':'Nenhum serviço foi disponibilizado pelo escritório.',{className:'portal-muted'}))
+ const list=node('div',null,{className:'service-list'})
+ for(const [index,item] of visible.slice(0,serviceLimit).entries()){
+  const id=String(item.id||'service-'+index),group=serviceGroup(item.status),progress=serviceProgress(item.progress)
+  const entry=node('article',null,{className:'service-card '+group})
+  const head=node('div',null,{className:'service-card-head'})
+  head.append(node('h3',item.title),node('span',item.status||'Em acompanhamento',{className:'service-status '+group+(item.status==='Aguardando cliente'?' waiting':'')}));entry.append(head)
+  if(item.description)entry.append(node('p',item.description,{className:'service-description'}))
+  if(progress!==null){
+   const metrics=node('div',null,{className:'service-progress-label'})
+   metrics.append(node('span',Number.isInteger(item.done)&&Number.isInteger(item.total)?item.done+' de '+item.total+' etapas resolvidas':'Progresso'),node('strong',progress+'%'))
+   const bar=node('progress',null,{max:100,value:progress,className:'portal-service-progress'});bar.setAttribute('aria-label','Progresso de '+item.title)
+   entry.append(metrics,bar)
+  }else entry.append(node('p','Progresso não informado.',{className:'portal-muted'}))
+  if(group==='active'&&Number.isInteger(item.currentStep)&&item.currentStep>0)entry.append(node('p','Etapa atual: '+item.currentStep+' de '+item.total,{className:'service-current'}))
+  if(item.next)entry.append(node('p',item.next,{className:'service-next'}))
+  const steps=Array.isArray(item.steps)?item.steps:[]
+  if(steps.length){
+   const details=node('details',null,{className:'service-timeline',open:expandedServices.has(id)})
+   details.append(node('summary','Acompanhar etapas'))
+   details.addEventListener('toggle',()=>{if(details.open)expandedServices.add(id);else expandedServices.delete(id)})
+   const timeline=node('ol')
+   for(const step of steps){
+    const row=node('li',null,{className:'service-step'+(step.current===true?' current':'')+(step.status==='Concluída'||step.status==='Não se aplica'?' settled':'')})
+    row.append(node('span','Etapa '+step.number),node('small',step.status));timeline.append(row)
+   }
+   details.append(timeline)
+   if(item.total>steps.length)details.append(node('p','Exibindo '+steps.length+' de '+item.total+' etapas.',{className:'portal-muted'}))
+   details.append(node('p','As etapas são numeradas para preservar as rotinas internas do escritório.',{className:'portal-muted'}))
+   entry.append(details)
+  }
+  list.append(entry)
+ }
+ wrap.append(list)
+ if(visible.length>serviceLimit)wrap.append(button('Mostrar mais ('+(visible.length-serviceLimit)+')',()=>{serviceLimit+=20;render()}))
+ panel.append(wrap)
+}
 function render() {
   logout.hidden=false
   renderedDay=portalToday()
@@ -429,6 +484,7 @@ function render() {
   intro.append(node('span',account.client.name,{className:'portal-muted'}),node('h2',labels[selected],{tabIndex:-1}))
   panel.append(intro)
   if(selected==='agenda'){renderAgenda(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='services'){renderServices(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records
@@ -436,15 +492,6 @@ function render() {
   for(const item of visible) {
     if(selected==='finance') {
       panel.append(financeCard(item))
-    } else if(selected==='services'){
-      const progress=serviceProgress(item.progress)
-      const entry=article(item.title,item.status+(progress===null?'':' · '+progress+'%'),item.description)
-      if(progress!==null){
-        const bar=node('progress',null,{max:100,value:progress,className:'portal-service-progress'})
-        bar.setAttribute('aria-label','Progresso de '+item.title)
-        entry.append(bar)
-      }
-      panel.append(entry)
     } else if(selected==='obligations'){
       const entry=article(item.title,'Situação: '+item.status,'Competência: '+(item.competence?item.competence.split('-').reverse().join('/'):'Não informada'),'Prazo: '+date(item.due))
       panel.append(entry)

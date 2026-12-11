@@ -1,6 +1,7 @@
 import {companyPortalProfile,companyPortalObligations} from './company-portal.mjs'
 import {financePortalData} from './finance-portal.mjs'
-import {directPreviewProcesses, previewService} from '../src/lib/portalAdminPreview.js'
+import {directPreviewProcesses} from '../src/lib/portalAdminPreview.js'
+import {servicePortalItem} from './service-portal.mjs'
 import {directObligationChoices, preparationAgenda, preparationReminders, requestCategories} from '../src/lib/portalPreparation.js'
 
 import {clientDriveLink,clientDriveDepartments} from './drive-documents.mjs'
@@ -28,8 +29,9 @@ export function project(account, data, publications, requests) {
   const {finance}=financial
   const active = kind => publications.filter(p => p.kind === kind)
   const services = permissions.services ? active('services').flatMap(p => {
-    const item = previewService(sources.services.find(s => String(s.id) === p.source_id), p)
-    return item ? [{id:item.id,title:item.title,description:item.description,status:item.status,progress:item.progress}] : []
+    const matches=sources.services.filter(s => String(s.id) === p.source_id)
+    const item=matches.length===1?servicePortalItem(matches[0],p):null
+    return item?[item]:[]
   }) : []
   const obligations = active('agenda').flatMap(p => {
     const item = sources.agenda.find(o => o.id === p.source_id)
