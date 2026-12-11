@@ -72,6 +72,11 @@ export default function PortalV16Management({client,session,request,syntheticDoc
   return <section className="cc-panel med-portal-owner">
     <header><h2>Portal do Cliente</h2><span className="cc-tag">{states[data?.state] || 'Consultando vínculo'}</span></header>
     <p>{syntheticDocuments?'Homologação · cadastro sintético':'O cliente abre a pasta do Google Drive registrada na ficha.'}</p>
+    <details className="notice">
+      <summary>Documentos no Google Drive: compartilhamento e revogação</summary>
+      <p>Mantenha a pasta como Restrita e compartilhe somente com o e-mail Google do cliente, como Leitor. Cada cliente deve ter uma pasta exclusiva.</p>
+      <p>Ao desmarcar Documentos ou revogar o acesso no MED, o portal deixa de oferecer o link. O compartilhamento do Drive não é revogado automaticamente; remova também a permissão no Google Drive se quiser encerrar o acesso aos arquivos.</p>
+    </details>
     <label className="client-field"><span>CPF/CNPJ</span><input readOnly value={client.documento}/></label>
     <fieldset disabled={!data?.eligible || busy}><legend>Permissões individuais</legend>
       {Object.entries(labels).map(([key,label])=><label className="med-check" key={key}><input type="checkbox" checked={!!permissions[key]}

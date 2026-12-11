@@ -17,3 +17,10 @@ button:disabled{opacity:.55;cursor:wait}
 .portal-panel .field :is(input,select,textarea){padding:8px;width:100%;background:white;color:var(--ink);border:1px solid var(--line);border-radius:8px}
 .portal-panel article p{white-space:pre-wrap}
 #message{min-height:1.5em}
+
+.portal-drive-card{background:#f5f8ff;border:1px solid #d9e3f8;border-radius:12px;padding:16px;margin:12px 0 18px}
+.portal-drive-card h3{margin:0 0 8px;font-size:1.05rem}
+.portal-drive-card p{margin:8px 0;line-height:1.5}
+.portal-drive-link{display:inline-flex;align-items:center;min-height:44px;max-width:100%;padding:10px 14px;border-radius:8px;background:#2456e8;color:white;font-weight:600;text-decoration:none;box-sizing:border-box;overflow-wrap:anywhere}
+.portal-drive-link:hover{background:#1946c5}
+.portal-drive-help{font-size:.875rem;color:#48546b}

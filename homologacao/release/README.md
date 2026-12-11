@@ -19,3 +19,7 @@ A raiz gerada contém `public/`, a função do portal, a configuração da Verce
 5. Para desligar, retirar a habilitação no servidor e reaplicar o deployment anterior. Invalidar as sessões registradas do portal na janela de manutenção aprovada. No Drive, retirar a permissão dos clientes cujo acesso precise ser encerrado. Preservar os registros necessários para auditoria e a operação do MED.
 
 O teste local do pacote verifica respostas HTTP e controles de origem. A Vercel, o projeto gerenciado e a reversão hospedada ainda não foram exercitados por este pacote.
+
+## Operação do Google Drive
+
+A ficha do cliente explica que a revogação do portal e a remoção de permissões no Drive são operações distintas. A aba Documentos orienta o cliente a usar a conta Google que recebeu o compartilhamento. Os contratos de link são validados pelo CI; essa validação não substitui o teste com duas contas Google distintas. O projeto Supabase oficial continua sendo o destino de produção. A validação local segue isolada; não usar o banco oficial para fixtures e não alterar os gates de acesso sem aprovação.

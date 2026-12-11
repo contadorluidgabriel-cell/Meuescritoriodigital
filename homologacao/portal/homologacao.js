@@ -149,11 +149,16 @@ function render() {
   }
   const folderLink=selected==='documents' && account.driveFolderUrl
   if(folderLink){
-    panel.prepend(node('a','Abrir minha pasta no Google Drive',{
-      href:folderLink,target:'_blank',rel:'noopener noreferrer',
-    }))
+    const folderCard=node('div',null,{className:'portal-drive-card'})
+    folderCard.append(node('h3','Sua pasta de documentos'),
+      node('p','Use a conta Google que recebeu o compartilhamento do contador.'),
+      node('a','Abrir minha pasta no Google Drive',{
+        href:folderLink,target:'_blank',rel:'noopener noreferrer',className:'portal-drive-link',
+      }),
+      node('p','Se o Google solicitar acesso, confirme a conta utilizada e fale com seu contador.',{className:'portal-drive-help'}))
+    panel.insertBefore(folderCard,panel.children[1]||null)
   }
-  if(!account[selected].length && !folderLink) panel.append(node('p','Nenhum registro disponível.'))
+  if(!account[selected].length && !folderLink) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':'Nenhum registro disponível.'))
   if(selected==='notices' && account.reminders.length){
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))
