@@ -2,7 +2,7 @@ import {isIP} from 'node:net'
 import {cookie,PortalError,ttl} from '../backend.mjs'
 
 const prefix='/api/portal/'
-const clientRoutes=new Set(['login','activate','logout','request','finance-document','notice-read'])
+const clientRoutes=new Set(['login','activate','logout','request','finance-document','notice-read','push-config','push-enable','push-disable'])
 const adminRoutes=new Set(['owner','admin'])
 const actions=new Set(['status','issue','recover','revoke','permissions','publish','unpublish','request-status'])
 const fail=(status,error)=>({status,value:{error}})
@@ -86,10 +86,10 @@ export function createPortalHandler({portalOrigin,medOrigin,backend,clientIp}) {
         if(!Buffer.isBuffer(pdf))throw new PortalError(403,'Documento indisponível.')
         res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+(body.type==='receipt'?'recibo':'fatura')+'.pdf"'})
         res.end(pdf)
-      } else if(route==='notice-read'){
+      } else if(['notice-read','push-config','push-enable','push-disable'].includes(route)){
         send(res,200,await backend.client(session,route,body))
       } else if(route==='logout'){
-        await backend.logout(session)
+        await backend.logout(session,body)
         setCookie(res,'',0)
         send(res,200,{})
       } else {

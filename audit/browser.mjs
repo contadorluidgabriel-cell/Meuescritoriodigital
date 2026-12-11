@@ -988,6 +988,67 @@ await check('V16.6.5 installation guide: Android, iOS, native prompt and no cust
  }
 })
 
+
+await check('V16.7.1 client push device opt-in, disable, logout and permission isolation',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-browser-device'
+ await context.addInitScript(({endpoint})=>{
+  Object.defineProperty(window,'PushManager',{value:function(){},configurable:true})
+  Object.defineProperty(window,'Notification',{value:{permission:'granted',requestPermission:async()=> 'granted'},configurable:true})
+  let subscription=location.search.includes('old-device')?{endpoint,unsubscribe:async()=>{subscription=null;return true}}:null
+  const manager={getSubscription:async()=>subscription,subscribe:async({applicationServerKey})=>{
+   subscription={endpoint,options:{applicationServerKey:applicationServerKey.buffer},unsubscribe:async()=>{subscription=null;return true}}
+   return subscription
+  }}
+  Object.defineProperty(navigator.serviceWorker,'getRegistration',{value:async()=>({active:true,pushManager:manager}),configurable:true})
+ },{endpoint})
+ const page=await context.newPage(),errors=[],requests=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ let allowed=true,signedIn=true,enabled=false
+ const payload={client:{name:'Cliente push sintético',type:'PJ'},permissions:{notices:true},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[],obligations:[],pushAvailable:true}
+ await page.route('**/api/portal/overview',r=>signedIn?r.fulfill({json:{...payload,pushAvailable:allowed,permissions:{notices:allowed}}}):r.fulfill({status:401,json:{error:'Credenciais'}}))
+ for(const route of ['push-config','push-enable','push-disable','logout'])await page.route('**/api/portal/'+route,r=>{
+  const body=r.request().postDataJSON();requests.push([route,body.endpoint])
+  if(route==='push-enable')enabled=true
+  if(route==='push-disable')enabled=false
+  if(route==='logout'){signedIn=false;enabled=false}
+  return r.fulfill({json:{available:true,publicKey:'B'+'A'.repeat(86),enabled}})
+ })
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente push sintético'}).waitFor()
+  await page.locator('#account-toggle').click()
+  await page.getByRole('heading',{name:'Notificações no celular'}).waitFor()
+  await page.getByRole('button',{name:'Ativar notificações',exact:true}).click()
+  await page.getByText('Notificações ativadas neste dispositivo.',{exact:true}).waitFor()
+  assert(requests.some(([r,e])=>r==='push-enable'&&e===endpoint),'activation not registered')
+  await page.getByRole('button',{name:'Verificar situação',exact:true}).click()
+  await page.getByText('Notificações ativas neste dispositivo.',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Desativar neste dispositivo',exact:true}).click()
+  await page.getByText('Notificações desativadas neste dispositivo.',{exact:true}).waitFor()
+  assert(!enabled,'disable not registered')
+  await page.getByRole('button',{name:'Ativar notificações',exact:true}).click()
+  await page.getByText('Notificações ativadas neste dispositivo.',{exact:true}).waitFor()
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'unexpected private persistence')
+  await page.getByRole('button',{name:'Encerrar minha sessão',exact:true}).click()
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(requests.some(([r,e])=>r==='logout'&&e===endpoint),'logout did not remove device')
+  assert(await page.evaluate(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription())),'device remained subscribed')
+  signedIn=true;allowed=true;enabled=false
+  const beforeSwitch=requests.filter(([r])=>r==='push-enable').length
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html?old-device')
+  await page.getByRole('heading',{name:'Cliente push sintético'}).waitFor()
+  await page.waitForFunction(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription()))
+  assert(requests.filter(([r])=>r==='push-enable').length===beforeSwitch,'previous account device was silently rebound')
+  allowed=false
+  await page.reload();await page.getByRole('heading',{name:'Cliente push sintético'}).waitFor()
+  await page.waitForFunction(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription()))
+  await page.locator('#account-toggle').click()
+  assert(await page.getByRole('heading',{name:'Notificações no celular'}).count()===0,'push visible without permission')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

@@ -110,3 +110,17 @@ test('notice center uses owner bearer, read confirmation uses client session, bo
  const r=await req('notice-read',{id:'test'},{cookie:'__Host-med_portal=synthetic-session'});assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal((await r.json()).readAt,'2026-12-11T15:00:00.000Z')
  assert.equal(calls.filter(x=>x[0]==='owner').length,2)
 })
+
+test('push routes require exact portal origin and client session, with no public caching',async t=>{
+ const calls=[]
+ const call=await serverTest(t,{client:async(session,route,body)=>{if(session!=='synthetic-session')throw new PortalError(401,'Credenciais');calls.push([route,body.endpoint]);return {available:true,enabled:route==='push-enable'}}})
+ const body={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic-test-device'}
+ const cookie='__Host-med_portal=synthetic-session'
+ for(const route of ['push-config','push-enable','push-disable']){
+  assert.equal((await call(route,body,{from:medOrigin,cookie})).status,403)
+  assert.equal((await call(route,body)).status,401)
+  const response=await call(route,body,{cookie})
+  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store')
+ }
+ assert.deepEqual(calls.map(c=>c[0]),['push-config','push-enable','push-disable'])
+})

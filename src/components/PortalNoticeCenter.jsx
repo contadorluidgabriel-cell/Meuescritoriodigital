@@ -1,3 +1,4 @@
+const pushResultText=p=>!p?'':p.unavailable?' · Push indisponível; o aviso permanece no Portal.':p.attempted||p.skipped?' · Push: '+p.accepted+' aceito(s) pelo serviço, '+p.failed+' falha(s), '+p.skipped+' não tentado(s).':' · Nenhum dispositivo ativo para push.'
 import {useState,useEffect} from 'react'
 import {isPortalOwner} from '../lib/portalScope.js'
 import {requestOfficialPortal} from './ClientCenter.jsx'
@@ -20,7 +21,7 @@ function NoticeCenter({request}){
  useEffect(()=>{if(!open)return;let live=true;setBusy(true);call('notice-list').then(r=>{if(live)setData(r)}).catch(e=>{if(live)setStatus(e.message)}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[open])
  function set(key,value){setForm(f=>({...f,[key]:value}))}
  function audience(value){setScope(value);setSelected(value==='all'?clients.map(c=>c.id):value==='individual'||!value?[]:clients.filter(c=>c.regime===value).map(c=>c.id))}
- async function perform(op,extra){if(busy)return;setBusy(true);setStatus('');try{const r=await call(op,extra);setStatus('Operação registrada para '+r.recipients+' destinatário(s).');if(op==='notice-create'){setForm(blank());setSelected([]);setScope('')}await reload()}catch(e){setStatus(e.message)}finally{setBusy(false)}}
+ async function perform(op,extra){if(busy)return;setBusy(true);setStatus('');try{const r=await call(op,extra);setStatus('Operação registrada para '+r.recipients+' destinatário(s).'+pushResultText(r.push));if(op==='notice-create'){setForm(blank());setSelected([]);setScope('')}await reload()}catch(e){setStatus(e.message)}finally{setBusy(false)}}
  function save(state){if(!form.title.trim()||!form.message.trim()||!selected.length){setStatus('Informe título, mensagem e destinatários.');return}void perform('notice-create',{group:crypto.randomUUID(),notice:{...form,state},recipients:selected})}
  return <section className="react-module-card med-notice-center" aria-label="Central de Comunicados"><header><div><h2>Central de Comunicados</h2><p>Publicações do Portal do Cliente.</p></div><button type="button" onClick={()=>{setOpen(v=>!v);setStatus('')}}>{open?'Fechar central':'Abrir central'}</button></header>{open&&<>
  <p role="status">{status|| (busy?'Consultando…':'')}</p>

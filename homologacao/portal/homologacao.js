@@ -117,7 +117,7 @@ function say(value='') { message.textContent=value }
 
 async function api(route,body,signal) {
   const response=await fetch('/api/portal/'+route,body===undefined?{cache:'no-store',signal}:{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal,
   })
   if(!response.ok) {
     const error=await response.json()
@@ -680,7 +680,7 @@ bell?.addEventListener('click',()=>navigate('notifications'))
 profile?.addEventListener('click',()=>navigate('account'))
 function renderNotifications(panel){
  const wrap=node('section',null,{className:'portal-attention-center'}),items=portalNotifications(account,renderedDay||portalToday())
- wrap.append(node('p','Avisos atuais dos módulos habilitados. Lembretes aparecem nos cinco dias anteriores e no dia do vencimento. Não são mensagens push.',{className:'portal-muted'}))
+ wrap.append(node('p','Avisos atuais dos módulos habilitados. Lembretes aparecem nos cinco dias anteriores e no dia do vencimento. Novos comunicados podem gerar push quando habilitado; os lembretes de prazos ficam nesta central.',{className:'portal-muted'}))
  if(!items.length)wrap.append(node('p','Nenhum aviso atual.',{className:'portal-muted'}))
  for(const item of items.slice(0,100)){
   const card=node('article',null,{className:'portal-attention-item'}),icon=node('div',null,{className:'portal-attention-icon'});icon.append(glyph(item.module))
@@ -696,6 +696,85 @@ function renderNotifications(panel){
  if(items.length>100)wrap.append(node('p','Mostrando os 100 avisos prioritários. Consulte os módulos para os demais registros.',{className:'portal-muted'}))
  panel.append(wrap)
 }
+let pushReconciliation=null
+function pushDeviceCard(){
+ const card=node('section',null,{className:'portal-settings-card'})
+ card.append(node('h3','Notificações no celular'),node('p','Receba alertas de novos comunicados neste dispositivo. O aviso não contém dados da empresa. A assinatura deve ser renovada após 90 dias.',{className:'portal-muted'}))
+ const status=node('p','Ative somente em um dispositivo pessoal.',{className:'portal-muted'})
+ status.setAttribute('role','status')
+ const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window
+ if(!supported){
+  card.append(status,node('p','Notificações indisponíveis neste navegador. No iPhone, instale o Portal pela tela inicial antes de tentar.',{className:'portal-muted'}));return card
+ }
+ const registration=()=>navigator.serviceWorker.getRegistration(location.href)
+ const keyBytes=value=>Uint8Array.from(atob((value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+ const generation=sessionGeneration
+ let busy=false
+ const run=async mode=>{
+  if(busy||generation!==sessionGeneration||!account||loggingOut)return
+  busy=true;enable.disabled=true;disable.disabled=true;check.disabled=true
+  let sub=null,created=false
+  try{
+   if(mode==='enable'&&Notification.permission!=='granted'){
+    if(await Notification.requestPermission()!=='granted')throw Error('Permissão de notificações não concedida.')
+   }
+   await pushReconciliation
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   const reg=await registration()
+   if(!reg?.active)throw Error('Abra novamente o Portal após a instalação para ativar notificações.')
+   sub=await reg.pushManager.getSubscription()
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   if(mode==='disable'){
+    if(sub){try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}}
+    status.textContent='Notificações desativadas neste dispositivo.';return
+   }
+   const config=await api('push-config',{endpoint:sub?.endpoint||''})
+   if(!config.available)throw Error('O escritório ainda não habilitou notificações push para este acesso.')
+   if(mode==='check'){status.textContent=config.enabled?'Notificações ativas neste dispositivo.':'Notificações ainda não ativadas.';return}
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   const desiredKey=keyBytes(config.publicKey)
+   const currentKey=sub?.options?.applicationServerKey
+   if(sub&&(!config.enabled||(currentKey&&String(new Uint8Array(currentKey))!==String(desiredKey)))){
+    try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
+    sub=null
+   }
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   if(!sub){sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:desiredKey});created=true}
+   if(generation!==sessionGeneration||!account||loggingOut){if(created)await sub.unsubscribe();return}
+   const result=await api('push-enable',{endpoint:sub.endpoint})
+   if(generation!==sessionGeneration||!account||loggingOut){if(created)await sub.unsubscribe();return}
+   if(!result.enabled)throw Error('Não foi possível confirmar a ativação.')
+   status.textContent='Notificações ativadas neste dispositivo.'
+  }catch(e){if(created&&sub)await sub.unsubscribe().catch(()=>{});status.textContent=e.message||'Não foi possível atualizar as notificações.'}
+  finally{busy=false;enable.disabled=false;disable.disabled=false;check.disabled=false}
+ }
+ const enable=button('Ativar notificações',()=>void run('enable')),disable=button('Desativar neste dispositivo',()=>void run('disable')),check=button('Verificar situação',()=>void run('check'))
+ enable.className='primary'
+ card.append(status,enable,disable,check)
+ return card
+}
+async function logoutPushDevice(){
+ try{if(!('serviceWorker' in navigator))return null
+ const reg=await navigator.serviceWorker.getRegistration(location.href)
+ return await reg?.pushManager?.getSubscription()||null
+ }catch{return null}
+}
+// A renewed or different account must not inherit a subscription from the previous user.
+async function reconcilePushDevice(data,generation){
+ const sub=await logoutPushDevice()
+ if(!sub||generation!==sessionGeneration||!account||loggingOut)return
+ try{
+  if(data.pushAvailable!==true||data.permissions?.notices!==true){
+   await sub.unsubscribe();return
+  }
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500)
+  let result
+  try{result=await api('push-config',{endpoint:sub.endpoint},controller.signal)}
+  finally{clearTimeout(timeout)}
+  if(generation!==sessionGeneration||!account||loggingOut)return
+  if(result.available!==true||result.enabled!==true)await sub.unsubscribe()
+ }catch{/* A transient network failure must not silently revoke a valid opt-in. */}
+}
 function renderAccount(panel){
  const wrap=node('section',null,{className:'portal-account-settings'})
  wrap.append(node('p','Aparência e segurança do seu acesso.',{className:'portal-muted'}))
@@ -707,7 +786,7 @@ function renderAccount(panel){
  appearance.append(field('Tema do Portal',select))
  const security=node('section',null,{className:'portal-settings-card'});security.append(node('h3','Segurança'),node('p','Para redefinir a senha ou revogar outros acessos, solicite ao escritório. Não envie senhas ou códigos por mensagem.',{className:'portal-muted'}),button('Solicitar orientação de acesso',()=>navigate('help')))
  const session=node('section',null,{className:'portal-settings-card'});session.append(node('h3','Sessão atual'),node('p','Encerre o acesso neste dispositivo.',{className:'portal-muted'}),button('Encerrar minha sessão',()=>logout.click()))
- wrap.append(appearance,installCard(),security,session);panel.append(wrap)
+ wrap.append(appearance,installCard());if(account.pushAvailable===true&&account.permissions?.notices===true)wrap.append(pushDeviceCard());wrap.append(security,session);panel.append(wrap)
 }
 function renderHelp(panel){
  const wrap=node('section',null,{className:'portal-help-center'})
@@ -815,7 +894,9 @@ function refresh(focus=false) {
       if(!data?.client||!data?.permissions||typeof data.permissions!=='object')throw Error('Resposta de sessão inválida.')
       const signature=JSON.stringify(data)
       const changed=!account||signature!==accountSignature||renderedDay!==portalToday()
+      const recheckDevice=!account||account.pushAvailable!==data.pushAvailable||account.permissions?.notices!==data.permissions?.notices
       account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
+      if(recheckDevice)pushReconciliation=reconcilePushDevice(data,sessionGeneration)
       // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
       if(changed)render()
       else {updateConsultationLabel();updateAttentionHeader()}
@@ -835,9 +916,10 @@ logout.addEventListener('click',async()=>{
   if(loggingOut)return
   loggingOut=true;invalidateOverview();account=null
   root.replaceChildren(node('p','Encerrando sessão…'));logout.disabled=true
-  try {await api('logout',{});say();signIn();root.focus()}
+  const pushDevice=await logoutPushDevice()
+  try {await api('logout',{endpoint:pushDevice?.endpoint||''});say();signIn();root.focus()}
   catch(error) {signIn();say('Não foi possível confirmar a saída no servidor. '+error.message)}
-  finally{logout.disabled=false}
+  finally{if(pushDevice)await pushDevice.unsubscribe().catch(()=>{});logout.disabled=false}
 })
 // A restored page or returning to the app must revalidate before exposing private data.
 function resumeSession(){

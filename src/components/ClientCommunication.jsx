@@ -1,3 +1,4 @@
+const pushResultText=p=>!p?'':p.unavailable?' · Push indisponível; o aviso permanece no Portal.':p.attempted||p.skipped?' · Push: '+p.accepted+' aceito(s) pelo serviço, '+p.failed+' falha(s), '+p.skipped+' não tentado(s).':' · Nenhum dispositivo ativo para push.'
 import {createContext,useContext,useEffect,useRef,useState} from 'react'
 import {isPortalOwner} from '../lib/portalScope.js'
 import {safeClientContact} from '../lib/clientCenter.js'
@@ -42,6 +43,7 @@ function CommunicationDialog({client,source,allowed,onClose,request}){
    const result=await request('','notice-create',{group:group.current,notice:{title:title.trim(),message:message.trim(),department,action,start:localDay(),end:'',important:false,pinned:false,state:'published'},recipients:[String(client.id)],...(source?{completion:source}:{})})
    if(result.recipients!==1)throw Error('Não foi possível confirmar a publicação.')
    setSent(true);setStatus(result.alreadySent?'Aviso já registrado para esta conclusão.':'Aviso publicado no Portal do Cliente.')
+   if(result.push)setStatus(old=>old+pushResultText(result.push))
   }catch(e){setStatus(e.message||'Falha ao publicar. Confira a sincronização e tente novamente.')}
   finally{lock.current=false;setBusy(false)}
  }

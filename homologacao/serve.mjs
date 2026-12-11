@@ -94,7 +94,7 @@ const server=createHttpServer(async(req,res)=>{
       send(res,await backend.owner(bearer))
     } else if (route==='admin'&&['notice-list','notice-create','notice-publish','notice-archive'].includes(body.operation)) {
       send(res,await backend.noticeAdmin(bearer,body))
-    } else if (route==='notice-read') {
+    } else if (['notice-read','push-config','push-enable','push-disable'].includes(route)) {
       send(res,await backend.client(session(req),route,body))
     } else if (route==='admin') {
       send(res,await backend.admin(bearer,typeof body.clientId==='string'?body.clientId:'',body))
@@ -103,7 +103,7 @@ const server=createHttpServer(async(req,res)=>{
       setCookie(res,value,ttl)
       send(res,{})
     } else if (route==='logout') {
-      await backend.logout(session(req))
+      await backend.logout(session(req),body)
       setCookie(res,'',0)
       send(res,{})
     } else if (route==='request') {
