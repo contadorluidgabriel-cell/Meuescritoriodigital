@@ -872,6 +872,35 @@ await check('V16.6.2 personalized home priority, consultation freshness and no p
   assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence')
  }finally{await page.close()}
 })
+await check('V16.6.3 help, safe contact links, scoped FAQ and mobile layout',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const page=await context.newPage();let requests=0,errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Cliente ajuda sintético',type:'PJ',document:'12.345.678/0001-90'},permissions:{finance:true},finance:[],agenda:[],documents:[],services:[],notices:[],reminders:[],obligations:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return r.fulfill({json:data})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente ajuda sintético'}).waitFor()
+  const quick=page.locator('.company-whatsapp')
+  assert((await quick.getAttribute('href')).startsWith('https://wa.me/5591981489401?'),'home WhatsApp')
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).click()
+  assert(await page.getByRole('heading',{name:'Ajuda e Contato',exact:true}).isVisible(),'help missing')
+  assert(await page.locator('.portal-contact-card[href]').count()===3,'expected confirmed channels')
+  assert(await page.locator('.contact-website').getAttribute('href')===null,'unverified website link')
+  for(const link of await page.locator('.portal-contact-card[href]').all()){const href=await link.getAttribute('href');assert(!href.includes('12.345.678')&&!href.includes('Cliente'),'private info in link');if(href.startsWith('https:'))assert((await link.getAttribute('rel')).includes('noreferrer'),'external link referrer')}
+  await page.getByText('Como pagar meus honorários?',{exact:true}).click()
+  assert(await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).isVisible(),'FAQ action')
+  assert(await page.getByText('Onde encontro os documentos da empresa?',{exact:true}).count()===0,'unauthorized FAQ')
+  for(const theme of ['light','dark']){await page.emulateMedia({colorScheme:theme});for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'help overflow '+theme+' '+width)}}
+  await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).click();await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(requests===1,'help navigation triggered requests')
+  data.permissions={};await page.reload();await page.getByRole('heading',{name:'Cliente ajuda sintético'}).waitFor()
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).click()
+  assert(await page.getByText('Como recuperar minha senha?',{exact:true}).isVisible(),'help unavailable with empty permissions')
+  assert(await page.getByText('Como pagar meus honorários?',{exact:true}).count()===0,'revoked FAQ')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

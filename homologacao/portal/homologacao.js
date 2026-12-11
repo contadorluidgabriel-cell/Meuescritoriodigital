@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel,portalSections,portalContactChannels,portalHelpTopics} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -20,7 +20,7 @@ applyTheme()
 themeButton?.addEventListener('click',()=>{themeChoice=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem(THEME_KEY,themeChoice)}catch{}applyTheme()})
 systemTheme.addEventListener?.('change',()=>{if(!themeChoice)applyTheme()})
 window.addEventListener('storage',e=>{if(e.key===THEME_KEY||e.key===null){themeChoice=['light','dark'].includes(e.newValue)?e.newValue:'';applyTheme()}})
-const labels=portalModules
+const labels=Object.freeze({...portalModules,help:'Ajuda e Contato'})
 const categories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
 const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem data'
@@ -272,7 +272,7 @@ function financeExtras(panel,records){
     else panel.append(node('p','Nenhum serviço recorrente informado no cadastro.'))
   }
 }
-const iconPaths={
+const iconPaths={help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4m0 3h.01',whatsapp:'M20.5 11.7a8.5 8.5 0 0 1-12.8 7.4L3 20l1.1-4.5A8.5 8.5 0 1 1 20.5 11.7ZM8 8c0 4 3 7 7 7l1-2-3-1-1 1-2-2 1-1-1-3-2 1Z',website:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM2 12h20M12 2c-5 5-5 15 0 20m0-20c5 5 5 15 0 20',instagram:'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm5-9h.01',email:'M3 5h18v14H3ZM3 5l9 8 9-8',
  company:'M3 21h18M5 21V3h14v18M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M10 21v-3h4v3',
  documents:'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3zM3 10h18',
  agenda:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-11 4h2m2 0h2m-6 3h2',
@@ -290,7 +290,7 @@ function glyph(key){
  path.setAttribute('d',iconPaths[key]||iconPaths.arrow);svg.append(path);return svg
 }
 async function navigate(key,filter){
- if(loggingOut||!account||!portalNavigation(account.permissions).includes(key))return
+ if(loggingOut||!account||!portalSections(account.permissions).includes(key))return
  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
  if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges';financeLimit=25}
  if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
@@ -408,6 +408,11 @@ function companyHome(){
  const registration=isPF?[['Nome',c.name]]:[['Razão social',c.name],['Nome fantasia',c.tradeName],['Tributação',c.regime],['Atividade',c.activity]]
  fields.append(companySection('Dados cadastrais',registration),companySection('Endereço e contato',[['Endereço',c.address],['E-mail',c.email],['Telefone',c.phone]]),companySection('Relacionamento com o escritório',[['Escritório','Contador Luid Gabriel'],['Tipo de atendimento',c.relationship],['Cliente desde',c.since?date(c.since):'']]))
  wrap.append(fields,node('p','Os dados são mantidos pelo escritório. Caso identifique alguma divergência, fale com seu contador.',{className:'company-subtitle'}))
+ const contact=node('section',null,{className:'company-help-card'})
+ const contactText=node('div');contactText.append(node('strong','Precisa de ajuda?'),node('span','Fale com o escritório pelo WhatsApp.'))
+ const whats=portalContactChannels().find(c=>c.key==='whatsapp')
+ const direct=node('a',null,{href:whats.url,target:'_blank',rel:'noopener noreferrer',className:'company-whatsapp'});direct.append(glyph('whatsapp'),node('span','WhatsApp'))
+ contact.append(contactText,direct);wrap.append(contact)
  return wrap
 }
 function renderAgenda(panel){
@@ -609,11 +614,36 @@ function renderNotices(panel){
  if(Array.isArray(account.reminders)&&account.reminders.length){wrap.append(node('h3','Lembretes de prazos'));for(const item of account.reminders.slice(0,30))wrap.append(article(item.title,item.when+' · '+date(item.date),item.message))}
  panel.append(wrap)
 }
+function renderHelp(panel){
+ const wrap=node('section',null,{className:'portal-help-center'})
+ wrap.append(node('p','Encontre orientações sobre o Portal e os canais oficiais do escritório.',{className:'portal-muted'}))
+ const channels=node('section',null,{className:'portal-contact-section'})
+ channels.append(node('h3','Canais do Escritório'))
+ for(const c of portalContactChannels()){
+  const external=c.url.startsWith('https://'),isLink=Boolean(c.url)
+  const entry=node(isLink?'a':'div',null,{className:'portal-contact-card contact-'+c.key+(isLink?'':' unavailable'),...(isLink?{href:c.url,...(external?{target:'_blank',rel:'noopener noreferrer'}:{})}:{})})
+  const icon=node('span',null,{className:'portal-contact-icon'});icon.append(glyph(c.key))
+  const body=node('div',null,{className:'portal-contact-info'});body.append(node('strong',c.label),node('span',c.detail),node('small',c.value))
+  entry.append(icon,body)
+  if(isLink)entry.append(glyph('arrow'))
+  channels.append(entry)
+ }
+ wrap.append(channels)
+ const topics=node('section',null,{className:'portal-faq'})
+ topics.append(node('h3','Perguntas frequentes'))
+ for(const t of portalHelpTopics(account.permissions)){
+  const details=node('details',null,{className:'portal-faq-item'});details.append(node('summary',t.question),node('p',t.answer))
+  if(t.module&&portalNavigation(account.permissions).includes(t.module)){const open=button('Abrir '+labels[t.module],()=>navigate(t.module));open.className='portal-faq-action';details.append(open)}
+  topics.append(details)
+ }
+ wrap.append(topics,node('p','Os canais externos abrem fora do Portal. Nenhum dado da sua empresa é enviado automaticamente. Nunca informe senhas ou códigos de acesso.',{className:'portal-muted'}))
+ panel.append(wrap)
+}
 function render() {
   logout.hidden=false
   renderedDay=portalToday()
   document.body.classList.add('portal-signed-in')
-  const modules=portalNavigation(account.permissions)
+  const modules=portalSections(account.permissions)
   if(!modules.includes(selected))selected='company'
   const shell=node('div',null,{className:'portal-shell'})
   const nav=portalNav(modules)
@@ -627,6 +657,7 @@ function render() {
   if(selected==='services'){renderServices(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='obligations'){renderObligations(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='notices'){renderNotices(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='help'){renderHelp(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?sortedFinance(records,financeStatus,financePeriod,renderedDay):[]):records

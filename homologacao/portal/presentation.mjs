@@ -180,3 +180,30 @@ export function portalConsultationLabel(timestamp){
  if(typeof timestamp!=='number'||!Number.isFinite(timestamp)||timestamp<=0||!Number.isFinite(new Date(timestamp).getTime()))return ''
  return consultationFormatter.format(new Date(timestamp)).replace(',','')+' (horário de Belém)'
 }
+
+// Public office channels only. Never concatenate client data into a third-party URL.
+// Site remains intentionally unconfigured until a public canonical URL is confirmed.
+const officeChannels=Object.freeze([
+ {key:'whatsapp',label:'WhatsApp',detail:'Fale diretamente com seu contador.',value:'(91) 98148-9401',url:'https://wa.me/5591981489401?text=Ol%C3%A1%2C%20Luid!%20Preciso%20de%20ajuda%20com%20o%20Portal%20do%20Cliente.'},
+ {key:'website',label:'Site oficial',detail:'Conheça os serviços do escritório.',value:'Endereço a confirmar',url:''},
+ {key:'instagram',label:'Instagram',detail:'Acompanhe dicas e orientações.',value:'@contadorluidgabriell',url:'https://www.instagram.com/contadorluidgabriell/'},
+ {key:'email',label:'E-mail',detail:'Entre em contato com o escritório.',value:'contadorluidgabriel@gmail.com',url:'mailto:contadorluidgabriel@gmail.com'}
+].map(Object.freeze))
+export function portalContactChannels(){return officeChannels.map(c=>({...c}))}
+export function portalSections(permissions={}){return [...portalNavigation(permissions),'help']}
+const helpTopics=Object.freeze([
+ {key:'company',question:'Como atualizo os dados da minha empresa?',answer:'Confira as informações na página inicial. Se algum dado estiver incorreto, entre em contato com o escritório para solicitar a correção.',module:'company'},
+ {key:'finance',question:'Como pagar meus honorários?',answer:'Abra Financeiro e consulte a cobrança. Use o PIX somente quando os dados estiverem disponíveis. O escritório registra o pagamento no MED; o Portal não faz a baixa automaticamente.',module:'finance'},
+ {key:'finance',question:'Onde encontro faturas e recibos?',answer:'Acesse Financeiro. As faturas e os recibos ficam disponíveis conforme a situação da cobrança e os registros de pagamento do escritório.',module:'finance'},
+ {key:'documents',question:'Onde encontro os documentos da empresa?',answer:'Abra Documentos e escolha a pasta disponibilizada. Use a conta Google autorizada pelo escritório. Para enviar arquivos ou solicitar acesso, fale com seu contador.',module:'documents'},
+ {key:'agenda',question:'Como consultar os próximos prazos?',answer:'Abra Agenda, selecione o mês e consulte os compromissos disponíveis. Referências gerais não confirmam débitos nem pagamentos de tributos.',module:'agenda'},
+ {key:'services',question:'Como acompanho um serviço contratado?',answer:'Abra Serviços e Processos para acompanhar as etapas e o progresso dos serviços disponibilizados pelo escritório.',module:'services'},
+ {key:'agenda',question:'Como acompanhar as obrigações?',answer:'Abra Obrigações e filtre por departamento, competência ou situação. A conclusão registrada não confirma pagamento de imposto.',module:'obligations'},
+ {key:'notices',question:'Como confirmar a leitura de um comunicado?',answer:'Abra Comunicados e use Marcar como lido, quando disponível. O escritório recebe a confirmação.',module:'notices'},
+ {key:'public',question:'Como recuperar minha senha?',answer:'Solicite um novo link de acesso ao escritório. Na tela de login, use Recuperar acesso para consultar as orientações. Nunca compartilhe sua senha ou seu código de acesso.'},
+ {key:'public',question:'Como instalar o Portal no celular?',answer:'Abra o Portal no navegador do celular. No Android, procure Instalar aplicativo ou Adicionar à tela inicial. No iPhone, abra no Safari, toque em Compartilhar e escolha Adicionar à Tela de Início, quando disponível.'},
+ {key:'public',question:'Por que uma informação não aparece?',answer:'O escritório define os módulos e informações disponíveis para cada cliente. Caso precise de um documento ou informação, fale com seu contador.'}
+].map(Object.freeze))
+export function portalHelpTopics(permissions={}){
+ return helpTopics.filter(t=>t.key==='public'||t.key==='company'||permissions?.[t.key]===true).map(t=>({...t}))
+}
