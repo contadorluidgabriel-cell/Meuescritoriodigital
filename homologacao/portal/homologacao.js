@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel,portalSections,portalContactChannels,portalHelpTopics,portalUtilitySections,portalNotifications} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel,portalSections,portalContactChannels,portalHelpTopics,portalUtilitySections,portalNotifications,portalInstallMode,portalInstallGuide} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -52,6 +52,59 @@ function button(label,action) {
   const el=node('button',label,{type:'button'})
   el.addEventListener('click',action)
   return el
+}
+// Keep installation state in memory only. Never cache client content.
+let installPrompt=null
+let installPending=false
+let installFeedback=''
+const standaloneMedia=matchMedia('(display-mode: standalone)')
+function currentInstallMode(){
+ return portalInstallMode({
+  userAgent:navigator.userAgent,platform:navigator.platform,maxTouchPoints:navigator.maxTouchPoints,
+  standalone:standaloneMedia.matches||navigator.standalone===true,canPrompt:!!installPrompt
+ })
+}
+function updateInstallCards(){
+ for(const card of document.querySelectorAll('[data-portal-install-guide]'))fillInstallCard(card)
+}
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();installPrompt=event;installFeedback='';updateInstallCards()
+})
+window.addEventListener('appinstalled',()=>{
+ installPrompt=null;installFeedback='Instalação informada pelo navegador. Abra o Portal pelo novo ícone.';updateInstallCards()
+})
+standaloneMedia.addEventListener?.('change',updateInstallCards)
+function fillInstallCard(card){
+ const guide=portalInstallGuide(currentInstallMode())
+ const heading=node('h3',guide.title),description=node('p',guide.description,{className:'portal-muted'})
+ card.replaceChildren(heading,description)
+ if(guide.steps.length){
+  const steps=node('ol')
+  for(const step of guide.steps)steps.append(node('li',step))
+  card.append(steps)
+ }
+ if(guide.native){
+  const action=button('Instalar aplicativo',async()=>{
+   if(installPending||!installPrompt)return
+   const event=installPrompt
+   installPending=true;action.disabled=true;installPrompt=null
+   try{
+    await event.prompt()
+    const result=await event.userChoice
+    installFeedback=result?.outcome==='accepted'?'Solicitação de instalação aceita. Confira se o ícone apareceu.':'Instalação não concluída. Você pode tentar pelo menu do navegador.'
+   }catch{installFeedback='Não foi possível abrir a instalação. Use o menu do navegador.'}
+   finally{installPending=false;updateInstallCards()}
+  })
+  action.className='primary';action.disabled=installPending;card.append(action)
+ }
+ if(installFeedback){const feedback=node('p',installFeedback,{className:'portal-muted'});feedback.setAttribute('role','status');card.append(feedback)}
+ card.append(node('small','O Portal precisa de internet. Nenhum documento ou dado da empresa é salvo para acesso offline.',{className:'portal-muted'}))
+}
+function installCard(){
+ const card=node('section',null,{className:'portal-settings-card portal-install-guide'})
+ card.dataset.portalInstallGuide=''
+ fillInstallCard(card)
+ return card
 }
 function field(label,input) {
   const el=node('label',null,{className:'field'})
@@ -127,6 +180,7 @@ function signIn(mode='login',activationCode='') {
   }
   form.append(nav)
   root.replaceChildren(form)
+  if(mode==='login'&&currentInstallMode()!=='installed')root.append(installCard())
   root.setAttribute('aria-busy','false')
 }
 function article(title,...lines) {
@@ -653,7 +707,7 @@ function renderAccount(panel){
  appearance.append(field('Tema do Portal',select))
  const security=node('section',null,{className:'portal-settings-card'});security.append(node('h3','Segurança'),node('p','Para redefinir a senha ou revogar outros acessos, solicite ao escritório. Não envie senhas ou códigos por mensagem.',{className:'portal-muted'}),button('Solicitar orientação de acesso',()=>navigate('help')))
  const session=node('section',null,{className:'portal-settings-card'});session.append(node('h3','Sessão atual'),node('p','Encerre o acesso neste dispositivo.',{className:'portal-muted'}),button('Encerrar minha sessão',()=>logout.click()))
- wrap.append(appearance,security,session);panel.append(wrap)
+ wrap.append(appearance,installCard(),security,session);panel.append(wrap)
 }
 function renderHelp(panel){
  const wrap=node('section',null,{className:'portal-help-center'})
@@ -669,7 +723,7 @@ function renderHelp(panel){
   if(isLink)entry.append(glyph('arrow'))
   channels.append(entry)
  }
- wrap.append(channels)
+ wrap.append(channels,installCard())
  const topics=node('section',null,{className:'portal-faq'})
  topics.append(node('h3','Perguntas frequentes'))
  for(const t of portalHelpTopics(account.permissions)){
