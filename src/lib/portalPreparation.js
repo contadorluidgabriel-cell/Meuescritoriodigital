@@ -7,6 +7,9 @@ const id=v=>typeof v==='string'||typeof v==='number'?String(v):''
 const norm=v=>str(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const month=v=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)?v:''
 const date=v=>validProcessDate(v)?v:''
+const obligationCompetence=v=>month(v)||(typeof v==='string'&&/^\d{4}$/.test(v)?v:'')
+const publicDepartments=Object.freeze({'contabil':'Contábil','fiscal':'Fiscal','dp':'Departamento Pessoal','departamento pessoal':'Departamento Pessoal','societario':'Societário','administrativo':'Administrativo','outros':'Outros'})
+const publicDepartment=v=>publicDepartments[norm(v)]||''
 export const preparationKinds=['documents','obligations','requests','notices']
 export const documentCategories=['Guias e impostos','Declarações','Recibos e comprovantes','Certidões','Folha de pagamento','Societário','Outros']
 export const requestCategories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
@@ -46,7 +49,8 @@ export function directObligationChoices(obligations,clientId){
   const l=links[0],status=norm(l.status||o.status)
   if(['cancelado','cancelada','nao se aplica','nao aplicavel'].includes(status))return []
   const done=['concluido','concluida','entregue','recebido'].includes(status)
-  return [{id:id(o.id),internalLabel:str(o.nome||o.titulo,120)||'Obrigação',due:date(l.vencimento||o.vencimento),competence:month(l.competencia||o.competencia),status:done?'Concluída':status==='em andamento'?'Em andamento':'Pendente'}]
+  const department=publicDepartment(o.categoria)
+  return [{id:id(o.id),internalLabel:str(o.nome||o.titulo,120)||'Obrigação',due:date(l.vencimento||o.vencimento),competence:obligationCompetence(l.competencia||o.competencia),status:done?'Concluída':status==='em andamento'?'Em andamento':status==='aguardando cliente'?'Aguardando cliente':status==='pendente'?'Pendente':'Situação não informada',...(department?{department}:{})}]
  })
 }
 export function preparedObligations(obligations,clientId,drafts){

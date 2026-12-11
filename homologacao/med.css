@@ -1,0 +1,7 @@
+.homolog-med{width:min(100% - 32px,1000px);margin:32px auto}
+.homolog-med button, .login-card button{font:inherit;background:white;color:#172033;border:1px solid #bcc8df;border-radius:8px;padding:8px 12px;cursor:pointer}
+.homolog-med button:disabled{opacity:.5;cursor:not-allowed}
+.homolog-med fieldset{margin:16px 0;border:1px solid #bcc8df;border-radius:8px}
+.homolog-med .med-check{display:block;padding:4px 0}
+.homolog-med .field select,.homolog-med .field textarea{font:inherit;width:100%;padding:8px;border:1px solid #bcc8df;border-radius:8px}
+.homolog-med .cc-panel{background:white;padding:16px;border-radius:12px}

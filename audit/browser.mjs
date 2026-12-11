@@ -1,5 +1,7 @@
 import {chromium} from '/tmp/med-audit/node_modules/playwright/index.mjs'
 import {mkdir} from 'node:fs/promises'
+import {readFileSync} from 'node:fs'
+import {createServer} from 'node:http'
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']})
 await mkdir('audit-screenshots',{recursive:true})
 const failures=[],results=[]
@@ -454,6 +456,507 @@ await check('dashboard render failure does not remove expedition history or navi
  await dashboardPage.getByRole('button',{name:'Registrar repasse',exact:true}).first().waitFor()
 })
 await dashboardPage.close()
+await check('V16 client portal presentation: authorized synthetic overview at four widths',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ page.setDefaultTimeout(8000)
+ const errors=[],external=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ const overview={client:{name:'Cliente sintético',type:'PJ',document:'12.345.678/0001-90',tradeName:'Empresa de exemplo',regime:'MEI',activity:'Comércio',officeStatus:'Ativo',since:'2026-01-01'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
+  {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,id:'f1',invoiceAvailable:true,payments:[{date:'2026-12-03',value:130}]},
+  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]},
+  {description:'Cobrança janeiro',competence:'2026-12',due:'2027-01-15',total:250,cash:0,balance:250,status:'Pendente',overdue:false,id:'f3',invoiceAvailable:true,payments:[]}
+ ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',driveDepartments:[{key:'contabil',label:'Contábil',description:'Balanços',url:'https://drive.google.com/drive/folders/pasta-sintetica-ctb'},{key:'fiscal',label:'Fiscal',description:'Guias',url:'https://drive.google.com/drive/folders/pasta-sintetica-fiscal'},{key:'pessoal',label:'Departamento Pessoal',description:'Folha',url:'https://drive.google.com/drive/folders/pasta-sintetica-dp'},{key:'societario',label:'Societário',description:'Cadastro e certidões',url:'https://drive.google.com/drive/folders/pasta-sintetica-soc'},{key:'administrativo',label:'Administrativo',description:'Contratos',url:'https://example.invalid/pasta'}],agenda:[],notices:[],requests:[],reminders:[]}
+ await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente sintético',exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Agenda',exact:true}).count()===0,'unauthorized module shown')
+  assert(await page.getByRole('heading',{name:'Minha Empresa',exact:true}).isVisible(),'home not default')
+  assert(await page.getByText('12.345.678/0001-90',{exact:true}).isVisible(),'CNPJ missing')
+  assert((await page.locator('.company-finance-metric[data-metric=current]').innerText()).includes('670,00'),'home includes future debt')
+  assert((await page.locator('.company-finance-metric[data-metric=overdue]').innerText()).includes('0,00'),'home overdue wrong')
+  assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'obligations without agenda permission')
+  assert(await page.locator('.company-summary-card').count()===2,'redundant shortcuts or finance cards')
+  assert(await page.getByText('Pagamentos ao escritório',{exact:true}).isVisible(),'finance scope missing')
+  for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 company overflow '+width)
+   await page.screenshot({path:'audit-screenshots/v1652-company-'+width+'.png',fullPage:true})
+  }
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 finance overflow '+width)
+   await page.screenshot({path:'audit-screenshots/v16-portal-finance-'+width+'.png',fullPage:true})
+  }
+  assert(await page.getByRole('heading',{name:'Cobrança janeiro',exact:true}).count()===0,'future charge in current list')
+  const monthMetric=page.locator('.portal-metric').filter({hasText:'A pagar neste mês'})
+  assert((await monthMetric.innerText()).includes('670,00'),'finance current total includes future debt')
+  await page.getByLabel('Situação',{exact:true}).selectOption('future')
+  await page.getByRole('heading',{name:'Cobrança janeiro',exact:true}).waitFor()
+  assert(await page.getByText('Cobrança futura',{exact:true}).count()===1,'future label absent')
+  await page.getByLabel('Situação',{exact:true}).selectOption('payable')
+  await page.getByText('Pagar via PIX',{exact:true}).click()
+  await page.getByRole('button',{name:'Copiar chave PIX'}).waitFor()
+  await page.getByRole('button',{name:'Histórico',exact:true}).click()
+  await page.getByText('20/11/2026 · R$ 150,00',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Serviços contratados',exact:true}).click()
+  await page.getByText('Mensal · R$ 250,00',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Cobranças',exact:true}).click()
+  await page.getByLabel('Situação',{exact:true}).selectOption('Quitado')
+  assert(await page.getByText('Pagar via PIX',{exact:true}).count()===0,'PIX shown on paid charge')
+  await page.getByRole('button',{name:'Baixar recibo',exact:true}).waitFor()
+  await page.getByRole('heading',{name:'Serviço avulso',exact:true}).waitFor()
+  assert(await page.getByRole('heading',{name:'Honorários contábeis',exact:true}).count()===0,'status filter not applied')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2026-12')
+  await page.getByText('Nenhuma cobrança corresponde aos filtros.',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
+  await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).waitFor()
+  assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).getAttribute('rel')==='noopener noreferrer','unsafe external navigation')
+  assert(await page.locator('.portal-department-card').count()===4,'department links missing or unsafe')
+  assert(JSON.stringify(await page.locator('.portal-department-card strong').allTextContents())===JSON.stringify(['Contábil','Fiscal','Departamento Pessoal','Societário']),'portal department order wrong')
+  assert(await page.getByRole('link',{name:'Abrir pasta Societário',exact:true}).getAttribute('href')==='https://drive.google.com/drive/folders/pasta-sintetica-soc','wrong department link')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'department overflow '+width)}
+  await page.setViewportSize({width:320,height:844})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 documents overflow')
+  await page.getByRole('button',{name:'Mais',exact:true}).click()
+  await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
+  await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
+  await page.getByRole('button',{name:'Minha Empresa',exact:true}).click()
+  await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  await page.clock.setFixedTime(new Date('2027-01-01T03:00:00Z'))
+  await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert((await page.locator('.company-finance-metric[data-metric=current]').innerText()).includes('250,00'),'January rollover wrong')
+  assert((await page.locator('.company-finance-metric[data-metric=overdue]').innerText()).includes('670,00'),'December overdue missing')
+  overview.permissions={agenda:true,finance:true,services:true,documents:true,notices:true};overview.client.regime='Simples Nacional';overview.notices=[];
+  overview.agenda=[{title:'Honorários contábeis',date:'2027-01-15',category:'Financeiro',status:'open'}];
+  await page.reload();await page.getByRole('heading',{name:'Visão geral',exact:true}).waitFor();
+  assert(await page.locator('.company-summary-card').count()===4,'home must have exactly four main blocks');
+  assert((await page.locator('.company-tax-summary').innerText()).includes('20/01/2027'),'DAS confused with office fees');
+  assert((await page.locator('.company-tax-summary').innerText()).includes('Previsão'),'unverified calendar treated as confirmed');
+  assert(await page.locator('.company-notice-link').count()===0,'empty notices shortcut');
+  overview.permissions={agenda:true};overview.obligations=[{id:'ob',title:'Obrigação de exemplo',status:'Pendente',due:'2026-12-20',competence:'2026-12'}];overview.agenda=[{title:'Obrigação de exemplo',category:'Obrigação',date:'2026-12-20',status:'unknown'}]
+  await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Financeiro',exact:true}).count()===0,'revoked finance nav shown')
+  assert(await page.getByRole('button',{name:/^Abrir Financeiro/}).count()===0,'revoked finance summary shown')
+  await page.getByRole('button',{name:'Mais',exact:true}).click()
+  await page.locator('.portal-module-nav [data-module="obligations"]').click()
+  await page.getByRole('heading',{name:'Obrigação de exemplo',exact:true}).waitFor()
+  assert(!errors.length,'page errors '+errors.join('; '))
+  assert(!external.length,'external requests '+external.join('; '))
+ }finally{await page.close()}
+})
+await check('MED V16.5.3 department folder editor saves, validates, clears and retains on reopening',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'drive-folders',exact:true}).click()
+  assert(JSON.stringify(await page.locator('.med-drive-grid input').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))))===JSON.stringify(['Pasta Contábil','Pasta Fiscal','Pasta Departamento Pessoal','Pasta Societário','Pasta Administrativo']),'MED department order wrong')
+  const fiscal=page.getByLabel('Pasta Fiscal',{exact:true})
+  const soc=page.getByLabel('Pasta Societário',{exact:true})
+  const save=page.getByRole('button',{name:'Salvar links das pastas'})
+  const url='https://drive.google.com/drive/folders/pasta-sintetica-fiscal'
+  await fiscal.fill('https://example.invalid/pasta');await save.click()
+  await page.getByText('Fiscal: informe um link de pasta do Google Drive.',{exact:true}).waitFor()
+  await fiscal.fill(url+'?usp=sharing');await soc.fill(url);await save.click()
+  await page.getByText('Societário: esta pasta já está vinculada a outro campo deste cliente.',{exact:true}).waitFor()
+  await soc.fill('');await save.click()
+  await page.getByText('Links registrados no MED. Aguarde a indicação de sincronização da nuvem.',{exact:true}).waitFor()
+  assert(await fiscal.inputValue()===url,'canonical value not stored')
+  await page.getByRole('button',{name:'partners',exact:true}).click()
+  await page.getByRole('button',{name:'drive-folders',exact:true}).click()
+  assert(await fiscal.inputValue()===url,'folder lost on reopening')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'MED folder editor overflow '+width)}
+  await fiscal.fill('');await save.click();await page.getByText('0 de 5 configuradas',{exact:true}).waitFor()
+ }finally{await page.close()}
+})
+await check('Portal navigation stays responsive on slow network and authorization is revalidated',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let requests=0,hold=false,release=null,revoked=false
+ const overview={client:{name:'Cliente teste desempenho',type:'PJ'},permissions:{documents:true,finance:true},finance:[],services:[],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica-portal',driveDepartments:[],agenda:[],notices:[],reminders:[]}
+ await page.clock.install({time:new Date('2026-12-11T12:00:00Z')})
+ await page.route('**/api/portal/overview',async route=>{
+  requests++;if(hold)await new Promise(resolve=>{release=resolve})
+  await route.fulfill(revoked?{status:401,json:{error:'Credenciais inválidas'}}:{json:overview})
+ })
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente teste desempenho'}).waitFor()
+  assert(requests===1,'unexpected initial requests')
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(requests===1,'navigation must not block on redundant overview')
+  hold=true
+  await page.clock.fastForward(16000)
+  await page.waitForFunction(()=>true)
+  // The network request stays deliberately unresolved while the next screens render.
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Minha Empresa',exact:true}).click()
+  await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert(requests===2,'background requests were not coalesced')
+  revoked=true;hold=false;release?.()
+  await page.getByRole('heading',{name:'Entrar no portal',exact:true}).waitFor()
+  assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).count()===0,'private link survived revocation')
+  assert(!errors.length,'runtime errors '+errors.join('; '))
+ }finally{hold=false;release?.();await page.close()}
+})
+await check('V16.5.4 agenda month navigation, permissions, categories and bounded large list',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let requests=0
+ const overview={client:{name:'Cliente agenda sintético',type:'PJ',regime:'Simples Nacional'},permissions:{agenda:true,finance:true},finance:[],services:[],documents:[],agenda:[{id:'fee',key:'finance',category:'Financeiro',title:'Honorários exemplo',date:'2026-12-10',status:'open',balance:120},{id:'next',category:'Financeiro',title:'Honorários janeiro',date:'2027-01-10',status:'open',balance:150},...Array.from({length:250},(_,i)=>({id:'ob'+i,category:'Obrigação',title:'Obrigação '+i,date:'2026-12-18',status:'unknown'}))],notices:[],reminders:[],obligations:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente agenda sintético'}).waitFor()
+  await page.getByRole('button',{name:'Agenda',exact:true}).click()
+  assert(await page.locator('.agenda-event').count()===30,'large event list must be bounded')
+  assert(await page.locator('.agenda-month').textContent()==='dezembro de 2026','wrong initial month')
+  await page.getByRole('button',{name:'Impostos e tributos',exact:true}).click()
+  assert(await page.locator('.agenda-event').count()===1,'tax filter')
+  assert((await page.locator('.agenda-event').innerText()).includes('pagamento não informado'),'tax reference status')
+  await page.getByRole('button',{name:'Todos',exact:true}).click()
+  await page.locator('[data-agenda-day="2026-12-18"]').click()
+  assert(await page.locator('.agenda-event').count()===30,'day filter and pagination')
+  await page.getByRole('button',{name:/Mostrar mais/}).click();assert(await page.locator('.agenda-event').count()===60,'pagination')
+  await page.getByRole('button',{name:'Ver mês completo'}).click()
+  await page.getByRole('button',{name:'Próximo mês da agenda'}).click()
+  assert(await page.locator('.agenda-month').textContent()==='janeiro de 2027','year transition')
+  assert(await page.getByRole('heading',{name:'Honorários janeiro',exact:true}).count()===1,'future monthly event')
+  assert((await page.locator('.agenda-event.tax').innerText()).includes('Previsão'),'future DAS falsely confirmed')
+  await page.getByRole('button',{name:'Mês atual',exact:true}).click()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'agenda overflow '+width);await page.screenshot({path:'audit-screenshots/agenda-v1654-'+width+'.png',fullPage:true})}
+  const sample=await page.evaluate(async()=>{const times=[];for(let i=0;i<10;i++){const start=performance.now();document.querySelector('[aria-label="Próximo mês da agenda"]').click();document.querySelector('[aria-label="Mês anterior da agenda"]').click();await new Promise(requestAnimationFrame);times.push(performance.now()-start)}return {times:times.sort((a,b)=>a-b),nodes:document.querySelectorAll('.agenda-event').length}})
+  console.log('AGENDA PERF '+JSON.stringify({records:overview.agenda.length,overviewBytes:Buffer.byteLength(JSON.stringify(overview)),monthSwitchPairMsMedian:sample.times[5],renderedRows:sample.nodes,requests}))
+  assert(sample.nodes===30,'unbounded rendering');assert(requests===1,'month navigation triggered extra network requests')
+  overview.permissions={agenda:true,finance:false};await page.reload();await page.getByRole('button',{name:'Agenda',exact:true}).click()
+  assert(await page.getByRole('button',{name:'Honorários',exact:true}).count()===0,'finance filter exposed without permission')
+  assert(await page.locator('.agenda-event.finance').count()===0,'finance data exposed without permission')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
+await check('V16.5.5 service tracking, timeline, history and permission gate',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente serviços sintético',type:'PJ'},permissions:{services:true},finance:[],agenda:[],documents:[],notices:[],reminders:[],services:[{id:'p1',title:'Regularização de exemplo',description:'Mensagem pública',status:'Aguardando cliente',progress:50,done:1,total:2,currentStep:2,next:'Entre em contato com o escritório para verificar a pendência.',steps:[{number:1,status:'Concluída',current:false},{number:2,status:'Aguardando cliente',current:true}]},{id:'p2',title:'Serviço finalizado',status:'Concluído',progress:100,done:2,total:2,steps:[]},{id:'p3',title:'Serviço cancelado',status:'Cancelado',progress:25,steps:[]}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente serviços sintético'}).waitFor()
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Serviços e Processos',exact:true}).click()
+  assert(await page.locator('.service-card').count()===1,'default active filter')
+  assert(await page.getByText('Etapa atual: 2 de 2',{exact:true}).isVisible(),'current stage missing')
+  await page.getByText('Acompanhar etapas',{exact:true}).click();assert(await page.locator('.service-step.current').isVisible(),'timeline missing')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'services overflow '+width);await page.screenshot({path:'audit-screenshots/services-v1655-'+width+'.png',fullPage:true})}
+  await page.getByRole('button',{name:'Concluídos',exact:true}).click();await page.getByRole('heading',{name:'Serviço finalizado',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Cancelados',exact:true}).click();await page.getByRole('heading',{name:'Serviço cancelado',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Todos',exact:true}).click();assert(await page.locator('.service-card').count()===3,'missing history')
+  assert(requests===1,'local service filters triggered network')
+  overview.permissions={};await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor();assert(await page.getByRole('button',{name:'Serviços e Processos',exact:true}).count()===0,'revoked service navigation')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
+await check('V16.5.6 obligations filters, annual competence, agenda link and private scope',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente obrigações sintético',type:'PJ'},permissions:{agenda:true},finance:[],services:[],documents:[],notices:[],reminders:[],obligations:[{id:'f',title:'Apuração de exemplo',department:'Fiscal',competence:'2026-11',due:'2026-12-10',status:'Pendente'},{id:'d',title:'Folha de exemplo',department:'Departamento Pessoal',competence:'2026-12',due:'2026-12-20',status:'Aguardando cliente'},{id:'a',title:'Declaração anual de exemplo',department:'Contábil',competence:'2026',due:'2026-12-01',status:'Concluída'},...Array.from({length:60},(_,i)=>({id:'o'+i,title:'Obrigação futura '+i,department:'Fiscal',competence:'2027-01',due:'2027-02-20',status:'Pendente'}))],agenda:[{id:'obligation|f|2026-12-10',title:'Apuração de exemplo',date:'2026-12-10',category:'Obrigação',status:'unknown',competence:'2026-11'}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente obrigações sintético'}).waitFor()
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.locator('.portal-module-nav [data-module="obligations"]').click()
+  assert(await page.locator('.obligation-card').count()===25,'unbounded initial list')
+  await page.getByLabel('Departamento',{exact:true}).selectOption('Fiscal')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2026-11')
+  assert(await page.locator('.obligation-card').count()===1,'competence and department filter')
+  assert(await page.getByText('Prazo vencido · conclusão não registrada',{exact:true}).isVisible(),'deadline status')
+  await page.getByRole('button',{name:'Ver na Agenda',exact:true}).click()
+  assert(await page.getByRole('heading',{name:'Compromissos de 10/12/2026'}).isVisible(),'agenda day link')
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.locator('.portal-module-nav [data-module="obligations"]').click()
+  await page.getByLabel('Departamento',{exact:true}).selectOption('all');await page.getByLabel('Competência',{exact:true}).selectOption('2026')
+  await page.locator('.obligation-tabs').getByRole('button',{name:'Concluídas',exact:true}).click()
+  await page.getByRole('heading',{name:'Declaração anual de exemplo'}).waitFor()
+  assert(await page.getByText('Ano 2026',{exact:true}).last().isVisible(),'annual competence')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2027-01')
+  await page.locator('.obligation-tabs').getByRole('button',{name:'A vencer',exact:true}).click()
+  assert(await page.locator('.obligation-card').count()===25,'future filter')
+  await page.getByRole('button',{name:/Mostrar mais/}).click();assert(await page.locator('.obligation-card').count()===50,'pagination')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'obligation overflow '+width)}
+  assert(requests===1,'obligation navigation caused new requests')
+  overview.permissions={};await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor();assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'revoked permission')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
+await check('V16.5.7 notice home, read confirmation, permitted action and mobile',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let reads=0,requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente comunicados sintético',type:'PJ'},permissions:{notices:true,documents:true},finance:[],services:[],documents:[],agenda:[],reminders:[],obligations:[],notices:[{id:'notice-a',title:'Envio de documentos',body:'Mensagem pública',department:'Contábil',important:true,pinned:true,date:'2026-12-11',action:'documents',canConfirm:true,readAt:''},{id:'notice-b',title:'Aviso anterior',body:'Mensagem antiga',canConfirm:false}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ await page.route('**/api/portal/notice-read',route=>{reads++;const body=route.request().postDataJSON();assert(body.id==='notice-a','wrong notice read');overview.notices[0].readAt='2026-12-11T15:00:00.000Z';return route.fulfill({json:{readAt:overview.notices[0].readAt}})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente comunicados sintético'}).waitFor()
+  await page.locator('.company-notice-link').click();await page.getByRole('heading',{name:'Envio de documentos',exact:true}).waitFor()
+  assert(await page.locator('.portal-notice-card').count()===2,'notice list')
+  await page.getByRole('button',{name:'Marcar como lido',exact:true}).click();await page.getByText('Leitura confirmada',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Lidos',exact:true}).click();assert(await page.locator('.portal-notice-card').count()===1,'read filter')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notices overflow '+width)}
+  await page.getByRole('button',{name:'Abrir Documentos',exact:true}).click();await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  assert(reads===1&&requests===1,'notice actions should not repeat overview')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
+await check('MED notice center models, segmentation, draft publication and archive',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'notice-center',exact:true}).click()
+  await page.getByRole('button',{name:'Abrir central',exact:true}).click()
+  await page.getByLabel('Modelo de comunicado').selectOption('0')
+  assert(await page.getByLabel('Título',{exact:true}).inputValue()==='Envio de documentos mensais','model not applied')
+  await page.getByLabel('Destinatários',{exact:true}).selectOption('MEI')
+  assert(await page.getByText('1 destinatário(s) selecionado(s)',{exact:true}).isVisible(),'regime filter')
+  await page.getByRole('button',{name:'Salvar rascunho',exact:true}).click()
+  await page.getByText('Rascunho · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Liberar rascunho',exact:true}).click()
+  await page.getByText('Publicado · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Arquivar',exact:true}).click()
+  await page.getByText('Arquivado · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'MED notice center overflow '+width)}
+ }finally{await page.close()}
+})
+await check('V16.5.8 finance payment month, list limits and partner payment safety',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const base={description:'Cobrança de exemplo',status:'Pendente',balance:100,total:100,due:'2026-12-20',competence:'2026-11',payments:[],invoiceAvailable:true,pixAvailable:true}
+ const overview={client:{name:'Cliente financeiro sintético',type:'PJ'},permissions:{finance:true},finance:[{...base,id:'partner',description:'Cobrança compartilhada',officeReceiver:false,pixAvailable:false,invoiceAvailable:false},...Array.from({length:30},(_,i)=>({...base,id:'f'+i})),{...base,id:'p',description:'Cobrança quitada',status:'Quitado',balance:0,cash:100,payments:[{date:'2026-12-03',value:100}],receiptAvailable:true,pixAvailable:false},{...base,id:'u',description:'Baixa antiga',status:'Quitado',balance:0,cash:100,payments:[{date:'',value:100}],pixAvailable:false}],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário',bank:'Banco'},agenda:[],services:[],notices:[],documents:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente financeiro sintético'}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  assert(await page.locator('.finance-charge').count()===25,'bounded finance list')
+  await page.getByRole('button',{name:/Mostrar mais cobranças/}).click()
+  const partner=page.locator('.finance-charge').filter({has:page.getByRole('heading',{name:'Cobrança compartilhada',exact:true})})
+  assert(await partner.getByText('Confirme com o escritório os dados de pagamento desta cobrança.').isVisible(),'unsafe PIX destination')
+  assert(await partner.locator('.finance-pix').count()===0,'partner PIX displayed')
+  await page.getByRole('button',{name:'Histórico',exact:true}).click()
+  await page.getByLabel('Mês do pagamento',{exact:true}).selectOption('2026-12')
+  assert(await page.getByRole('heading',{name:'Baixa antiga'}).count()===0,'undated payment in month')
+  await page.getByLabel('Mês do pagamento',{exact:true}).selectOption('undated')
+  await page.getByRole('heading',{name:'Baixa antiga'}).waitFor()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'finance history overflow '+width)}
+ }finally{await page.close()}
+})
+await check('V16.6.0 delayed finance download is discarded after logout and offline clears private data',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block',acceptDownloads:true})
+ let resolveDownload,started=false,downloads=0,loggedOut=false
+ const overview={client:{name:'Cliente auditoria sintético',type:'PJ'},permissions:{finance:true},finance:[{id:'test-charge',description:'Cobrança sintética',status:'Pendente',balance:100,total:100,due:'2026-12-20',invoiceAvailable:true,payments:[]}],notices:[],agenda:[],documents:[],services:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ page.on('download',()=>downloads++)
+ await page.route('**/api/portal/overview',r=>loggedOut?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:overview}))
+ await page.route('**/api/portal/logout',r=>{loggedOut=true;return r.fulfill({json:{}})})
+ await page.route('**/api/portal/finance-document',async r=>{started=true;await new Promise(resolve=>resolveDownload=resolve);await r.fulfill({contentType:'application/pdf',body:'%PDF-1.4 sintético'})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  await page.getByRole('button',{name:'Baixar fatura',exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('.finance-actions button')?.disabled===true)
+  for(let i=0;!started&&i<50;i++)await new Promise(r=>setTimeout(r,20))
+  assert(started,'download request missing')
+  await page.getByRole('button',{name:'Sair',exact:true}).click()
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  resolveDownload();await page.waitForTimeout(250)
+  assert(downloads===0,'private PDF downloaded after logout')
+  assert(await page.getByText('Cobrança sintética',{exact:true}).count()===0,'stale private DOM')
+  loggedOut=false;await page.reload();await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(await page.getByText('Cliente auditoria sintético',{exact:true}).count()===0,'offline retained private DOM')
+ }finally{resolveDownload?.();await page.close()}
+})
+await check('V16.6.0 PWA registers worker and offline navigation renders no customer data',async()=>{
+ const files={'/':['homologacao/portal/index.html','text/html'],'/sw.js':['homologacao/portal/sw.js','application/javascript'],'/portal/sw.js':['portal/sw.js','application/javascript'],'/homologacao.js':['homologacao/portal/homologacao.js','application/javascript'],'/presentation.mjs':['homologacao/portal/presentation.mjs','application/javascript'],'/homologacao.css':['homologacao/portal/homologacao.css','text/css'],'/portal/auth-preview.css':['portal/auth-preview.css','text/css'],'/manifest.webmanifest':['homologacao/portal/manifest.webmanifest','application/manifest+json'],'/portal/icon-192.png':['portal/icon-192.png','image/png'],'/portal/icon-512.png':['portal/icon-512.png','image/png']}
+ const server=createServer((req,res)=>{
+  const path=req.url.split('?')[0]
+  if(path==='/offline-test'){req.socket.destroy();return}
+  res.setHeader('Cache-Control','no-store')
+  if(path==='/api/portal/overview'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({client:{name:'Cliente PWA sintético',type:'PJ'},permissions:{},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[]}));return}
+  if(!files[path]){res.writeHead(404);res.end();return}
+  const [file,type]=files[path];res.setHeader('Content-Type',type);res.end(readFileSync(file))
+ })
+ await new Promise(r=>server.listen(0,'127.0.0.1',r))
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'})
+ try{
+  const page=await context.newPage(),origin='http://127.0.0.1:'+server.address().port
+  await page.goto(origin+'/');await page.getByRole('heading',{name:'Cliente PWA sintético'}).waitFor()
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000})
+  const manifest=await page.evaluate(async()=>await (await fetch('./manifest.webmanifest')).json())
+  assert(manifest.display==='standalone'&&manifest.icons.some(i=>i.sizes==='192x192')&&manifest.icons.some(i=>i.sizes==='512x512'),'install manifest incomplete')
+  assert(await page.evaluate(async()=>!(await caches.keys()).length),'unexpected private cache')
+  const result=await page.goto(origin+'/offline-test',{waitUntil:'domcontentloaded'})
+  assert(result.status()===503,'worker did not deliver fallback')
+  await page.getByRole('heading',{name:'Sem conexão',exact:true}).waitFor({timeout:10000})
+  assert(await page.getByText('Cliente PWA sintético',{exact:true}).count()===0,'offline page leaked name')
+ }finally{await context.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
+})
+await check('V16.6.1 theme preference, all modules, reduced motion and responsive layout',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'})
+ const page=await context.newPage();let authenticated=true,requests=0;const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Empresa visual sintética',type:'PJ',regime:'Simples Nacional'},permissions:{finance:true,agenda:true,documents:true,services:true,notices:true},finance:[{id:'fee',description:'Honorários exemplo',balance:250,total:250,status:'Pendente',due:'2026-12-20',payments:[]}],agenda:[{id:'a',title:'Obrigações de exemplo',date:'2026-12-20',category:'Obrigação'}],services:[{id:'p',title:'Serviço exemplo',status:'Em andamento',progress:50,steps:[]}],notices:[{id:'n',title:'Aviso exemplo',body:'Mensagem de exemplo',important:true}],documents:[],driveDepartments:[{key:'fiscal',label:'Fiscal',description:'Documentos fiscais',url:'https://drive.google.com/drive/folders/EXAMPLE12345'}],obligations:[{id:'ob',title:'Obrigação exemplo',due:'2026-12-20',status:'Pendente',department:'Fiscal'}],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return authenticated?r.fulfill({json:data}):r.fulfill({status:401,json:{error:'Credenciais'}})})
+ await page.route('**/api/portal/logout',r=>{authenticated=false;return r.fulfill({json:{}})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa visual sintética'}).waitFor()
+  const toggle=page.getByRole('button',{name:'Modo escuro',exact:true})
+  assert(await toggle.getAttribute('aria-pressed')==='true','system dark preference not applied')
+  const theme=()=>page.locator('html').getAttribute('data-theme')
+  assert(await theme()==='dark','dark theme missing')
+  const colors=await page.evaluate(()=>({bg:getComputedStyle(document.body).backgroundColor,ink:getComputedStyle(document.body).color,animation:getComputedStyle(document.querySelector('.company-home')).animationName}))
+  assert(colors.bg==='rgb(16, 24, 39)'&&colors.ink==='rgb(238, 243, 250)','theme tokens not applied');assert(colors.animation==='none','reduced motion ignored')
+  for(const mode of ['dark','light']){
+   if(await theme()!==mode)await toggle.click()
+   for(const width of [320,390,768,1440]){
+    await page.setViewportSize({width,height:844})
+    for(const key of ['company','documents','agenda','finance','services','obligations','notices']){
+     const target=page.locator('.portal-module-nav [data-module="'+key+'"]')
+     if(!(await target.isVisible()))await page.getByRole('button',{name:'Mais',exact:true}).click()
+     await target.click()
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+mode+' '+width+' '+key)
+     assert(await page.evaluate(()=>{const el=document.querySelector('.portal-panel')||document.querySelector('.company-card');return getComputedStyle(el).backgroundColor===getComputedStyle(document.documentElement).getPropertyValue('--surface').trim().replace('#fff','rgb(255, 255, 255)')||getComputedStyle(el).backgroundColor===(document.documentElement.dataset.theme==='dark'?'rgb(24, 35, 53)':'rgb(255, 255, 255)')}),'panel background '+mode+' '+key)
+     if(width===390||width===1440)await page.screenshot({path:'audit-screenshots/portal-v1661-'+mode+'-'+width+'-'+key+'.png',fullPage:true,animations:'disabled'})
+    }
+   }
+  }
+  assert(requests===1,'theme/navigation requested private overview')
+  await page.reload();await page.getByRole('heading',{name:'Empresa visual sintética'}).waitFor();assert(await theme()==='light','theme not persisted')
+  await page.getByRole('button',{name:'Sair',exact:true}).click();await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  await toggle.click();assert(await theme()==='dark','login theme unavailable')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence introduced')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
+await check('V16.6.2 personalized home priority, consultation freshness and no private persistence',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0,denied=false
+ const overview={client:{name:'Empresa MEI sintética',type:'PJ',regime:'MEI'},permissions:{finance:true,agenda:true,services:true,notices:true},finance:[{id:'fee',description:'Honorários exemplo',balance:250,status:'Pendente',due:'2026-12-10',payments:[]}],agenda:[],obligations:[{id:'o',title:'Obrigação exemplo',status:'Pendente',due:'2026-12-10'}],services:[{id:'s',title:'Serviço exemplo',status:'Aguardando cliente'}],notices:[{id:'n',title:'Aviso prioritário',body:'Teste',important:true,canConfirm:true}],documents:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return denied?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa MEI sintética'}).waitFor()
+  assert(await page.locator('.company-summary-card').count()===4,'home added redundant cards')
+  assert(await page.locator('.company-attention-label').first().textContent()==='Honorários em atraso','priority order')
+  assert(await page.locator('.company-consultation time').textContent()==='11/12/2026 09:00 (horário de Belém)','initial consultation')
+  assert(await page.locator('.company-notice-link').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.company-overview'))&Node.DOCUMENT_POSITION_FOLLOWING)),'notice not promoted')
+  await page.locator('.company-summary-card').first().click();await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  await page.locator('.portal-module-nav [data-module=company]').click()
+  assert(requests===1,'navigation triggered overview')
+  const first=await page.locator('.company-consultation time').getAttribute('datetime')
+  await page.clock.setFixedTime(new Date('2026-12-11T12:01:00Z'))
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(old=>document.querySelector('.company-consultation time')?.dateTime!==old,first)
+  assert(await page.locator('.company-consultation time').textContent()==='11/12/2026 09:01 (horário de Belém)','unchanged data did not refresh timestamp')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'home overflow '+width)}
+  denied=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(await page.locator('.company-consultation').count()===0,'stale timestamp after denial')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence')
+ }finally{await page.close()}
+})
+await check('V16.6.3 help, safe contact links, scoped FAQ and mobile layout',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const page=await context.newPage();let requests=0,errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Cliente ajuda sintético',type:'PJ',document:'12.345.678/0001-90'},permissions:{finance:true},finance:[],agenda:[],documents:[],services:[],notices:[],reminders:[],obligations:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return r.fulfill({json:data})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente ajuda sintético'}).waitFor()
+  const quick=page.locator('.company-whatsapp')
+  assert((await quick.getAttribute('href')).startsWith('https://wa.me/5591981489401?'),'home WhatsApp')
+  if(!(await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).isVisible()))await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).click()
+  assert(await page.getByRole('heading',{name:'Ajuda e Contato',exact:true}).isVisible(),'help missing')
+  assert(await page.locator('.portal-contact-card[href]').count()===3,'expected confirmed channels')
+  assert(await page.locator('.contact-website').getAttribute('href')===null,'unverified website link')
+  for(const link of await page.locator('.portal-contact-card[href]').all()){const href=await link.getAttribute('href');assert(!decodeURIComponent(href).includes(data.client.document)&&!decodeURIComponent(href).includes(data.client.name)&&!decodeURIComponent(href).includes('12345678000190'),'private info in link');if(href.startsWith('https:'))assert((await link.getAttribute('rel')).includes('noreferrer'),'external link referrer')}
+  await page.getByText('Como pagar meus honorários?',{exact:true}).click()
+  assert(await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).isVisible(),'FAQ action')
+  assert(await page.getByText('Onde encontro os documentos da empresa?',{exact:true}).count()===0,'unauthorized FAQ')
+  for(const theme of ['light','dark']){await page.emulateMedia({colorScheme:theme});for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'help overflow '+theme+' '+width)}}
+  await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).click();await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(requests===1,'help navigation triggered requests')
+  data.permissions={};await page.reload();await page.getByRole('heading',{name:'Cliente ajuda sintético'}).waitFor()
+  if(!(await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).isVisible()))await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Ajuda e Contato',exact:true}).click()
+  assert(await page.getByText('Como recuperar minha senha?',{exact:true}).isVisible(),'help unavailable with empty permissions')
+  assert(await page.getByText('Como pagar meus honorários?',{exact:true}).count()===0,'revoked FAQ')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
+await check('V16.6.4 notification center, profile and scoped deadlines',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const page=await context.newPage();let denied=false,requests=0,errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Empresa avisos sintética',type:'PJ',regime:'MEI'},permissions:{finance:true,agenda:true,notices:true,services:true},finance:[{id:'f',description:'Honorários teste',balance:250,total:250,status:'Pendente',officeReceiver:true,due:'2026-12-17',payments:[]}],agenda:[],notices:[{id:'n',title:'Documento disponível',body:'Confira a pasta fiscal.',canConfirm:true,date:'2026-12-16'}],services:[{id:'s',title:'Serviço pendente',status:'Aguardando cliente',steps:[]}],documents:[],obligations:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return denied?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:data})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa avisos sintética'}).waitFor()
+  const bell=page.locator('#notifications-toggle'),profile=page.locator('#account-toggle')
+  assert(await bell.getAttribute('aria-label')==='Notificações: 4 avisos atuais','attention count')
+  await bell.click();await page.getByRole('heading',{name:'Notificações',exact:true}).waitFor()
+  assert(await page.locator('.portal-attention-item').count()===4,'alert count')
+  assert(await page.getByText('Calendário geral: vencimento em 5 dias. Confirme a guia; pagamento não informado.',{exact:true}).isVisible(),'tax reference not qualified')
+  for(const mode of ['light','dark']){await page.emulateMedia({colorScheme:mode});for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'attention overflow '+width+' '+mode)}}
+  await page.getByRole('button',{name:'Abrir Agenda',exact:true}).click();await page.getByRole('heading',{name:'Agenda',exact:true}).waitFor()
+  await profile.click();await page.getByRole('heading',{name:'Minha conta',exact:true}).waitFor()
+  await page.getByLabel('Tema do Portal').selectOption('dark');assert(await page.locator('html').getAttribute('data-theme')==='dark','account theme')
+  assert(requests===1,'local utilities caused overview requests')
+  data.permissions={};await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(()=>document.querySelector('#notifications-toggle').getAttribute('aria-label')==='Notificações')
+  await bell.click();assert(await page.getByText('Nenhum aviso atual.',{exact:true}).isVisible(),'revoked alert remains')
+  denied=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(!(await bell.isVisible())&&!(await profile.isVisible()),'private controls visible after denial')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
+await check('V16.6.4 optional completion communication and explicit confirmation',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'communication',exact:true}).click()
+  assert(await page.getByRole('link',{name:'Falar com o cliente',exact:true}).getAttribute('href')==='https://wa.me/5591999999999','wrong recipient')
+  await page.getByRole('button',{name:'Concluir e preparar aviso',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Comunicação com cliente'})
+  await dialog.waitFor()
+  assert(await page.getByTestId('published-count').textContent()==='0','completion sent a notice automatically')
+  const submit=dialog.getByRole('button',{name:'Notificar pelo Portal'})
+  assert(await submit.isDisabled(),'explicit confirmation required')
+  await dialog.getByLabel('Modelo').selectOption('1')
+  await dialog.getByLabel('Mensagem para o cliente').fill('Guia disponível na pasta Fiscal.')
+  const wa=await dialog.getByRole('link',{name:'Abrir WhatsApp'}).getAttribute('href')
+  assert(wa.includes(encodeURIComponent('Guia disponível na pasta Fiscal.'))&&!wa.includes('OBSERVACAO'),'wrong WhatsApp message')
+  await dialog.getByRole('checkbox').check();await submit.click()
+  await dialog.getByText('Aviso publicado no Portal do Cliente.').waitFor()
+  const payload=JSON.parse(await page.getByTestId('published-payload').textContent())
+  assert(payload.recipients.join(',')==='communication-client'&&payload.completion.kind==='task'&&payload.completion.id==='communication-task'&&payload.notice.action==='documents'&&!JSON.stringify(payload).includes('OBSERVACAO PRIVADA'),'incorrect publication payload')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>{const r=document.querySelector('.med-communication-dialog').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1}),'composer overflows '+width)}
+  await dialog.getByRole('button',{name:'Fechar',exact:true}).click()
+  await page.getByRole('button',{name:'Notificar cliente',exact:true}).click()
+  await dialog.getByRole('checkbox').check();await dialog.getByRole('button',{name:'Notificar pelo Portal'}).click()
+  await dialog.getByText('Aviso já registrado para esta conclusão.').waitFor()
+  assert(await page.getByTestId('published-count').textContent()==='1','duplicate notification')
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

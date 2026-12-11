@@ -1,6 +1,22 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "med-v16-homologacao": false
+    }
+  },
   "installCommand": "node scripts/restore-lockfile.mjs && npx -y pnpm@11.19.0 install --frozen-lockfile",
   "buildCommand": "npx -y pnpm@11.19.0 build",
   "outputDirectory": "dist",
-  "framework": "vite"
+  "framework": "vite",
+  "headers": [
+    {
+      "source": "/release.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ]
 }
