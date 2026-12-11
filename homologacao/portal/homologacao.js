@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -16,7 +16,8 @@ function invalidateOverview(){++refreshId;refreshController?.abort();refreshCont
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges'
-let renderedDay=''
+let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=30
+const AGENDA_PAGE_SIZE=30
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -56,6 +57,7 @@ function signIn(mode='login',activationCode='') {
   moreOpen=false
   document.body.classList.remove('portal-signed-in')
   financeStatus='payable'
+  agendaMonth='';agendaCategory='all';agendaDay='';agendaLimit=AGENDA_PAGE_SIZE
   renderedDay=''
   financePeriod='all'
   financeTab='charges'
@@ -244,6 +246,7 @@ async function navigate(key,filter){
  if(loggingOut||!account||!portalNavigation(account.permissions).includes(key))return
  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
  if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges'}
+ if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
  selected=key;moreOpen=false;say();render()
  root.querySelector('.portal-panel h2, .company-title')?.focus({preventScroll:true})
  // Render the last authorized response now; a single background request renews authorization.
@@ -348,6 +351,69 @@ function companyHome(){
  wrap.append(fields,node('p','Os dados são mantidos pelo escritório. Caso identifique alguma divergência, fale com seu contador.',{className:'company-subtitle'}))
  return wrap
 }
+function renderAgenda(panel){
+ const today=renderedDay||portalToday(),current=today.slice(0,7)
+ if(!agendaMonth)agendaMonth=current
+ const events=agendaMonthEvents(account,agendaMonth,today)
+ const filtered=events.filter(e=>agendaCategory==='all'||e.kind===agendaCategory)
+ const grouped=new Map()
+ for(const e of filtered){if(!grouped.has(e.date))grouped.set(e.date,[]);grouped.get(e.date).push(e)}
+ function changeMonth(month){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'1900-01'||month>'2199-12')return
+  agendaMonth=month;agendaDay='';agendaLimit=AGENDA_PAGE_SIZE;render()
+ }
+ const wrapper=node('div',null,{className:'portal-agenda'})
+ const head=node('div',null,{className:'agenda-toolbar'})
+ const prev=button('‹',()=>changeMonth(shiftMonth(agendaMonth,-1))),next=button('›',()=>changeMonth(shiftMonth(agendaMonth,1)))
+ prev.setAttribute('aria-label','Mês anterior da agenda');next.setAttribute('aria-label','Próximo mês da agenda')
+ prev.disabled=agendaMonth==='1900-01';next.disabled=agendaMonth==='2199-12'
+ const month=node('h3',agendaMonthLabel(agendaMonth),{className:'agenda-month'})
+ const now=button('Mês atual',()=>changeMonth(current));now.className='agenda-today-button'
+ head.append(prev,month,next,now);wrapper.append(head)
+ const filters=node('div',null,{className:'agenda-category-filters'})
+ filters.setAttribute('aria-label','Categorias da agenda')
+ for(const [key,label] of [['all','Todos'],...Object.entries(agendaCategories).filter(([k])=>k!=='finance'||account.permissions.finance===true)]){
+  const control=button(label,()=>{agendaCategory=key;agendaDay='';agendaLimit=AGENDA_PAGE_SIZE;render();root.querySelector('.agenda-category-filters [aria-pressed=true]')?.focus()})
+  control.setAttribute('aria-pressed',String(agendaCategory===key));filters.append(control)
+ }
+ if(agendaCategory==='finance'&&account.permissions.finance!==true){agendaCategory='all';return renderAgenda(panel)}
+ wrapper.append(filters)
+ const calendar=node('div',null,{className:'agenda-calendar'})
+ for(const name of ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'])calendar.append(node('span',name,{className:'agenda-weekday'}))
+ for(const day of agendaCalendarDays(agendaMonth)){
+  if(!day){calendar.append(node('div',null,{className:'agenda-empty-day'}));continue}
+  const items=grouped.get(day)||[],control=button('',()=>{agendaDay=agendaDay===day?'':day;agendaLimit=AGENDA_PAGE_SIZE;render();root.querySelector('[data-agenda-day="'+day+'"]')?.focus({preventScroll:true})})
+  control.className='agenda-day';control.dataset.agendaDay=day
+  control.setAttribute('aria-label',date(day)+' · '+items.length+' compromisso(s)');control.setAttribute('aria-pressed',String(agendaDay===day))
+  if(day===today)control.setAttribute('aria-current','date')
+  control.append(node('span',String(Number(day.slice(-2)))))
+  if(items.length){const dots=node('span',null,{className:'agenda-dots'});for(const kind of new Set(items.map(e=>e.kind)))dots.append(node('i',null,{className:'agenda-dot '+kind}));control.append(dots)}
+  calendar.append(control)
+ }
+ wrapper.append(calendar)
+ const legend=node('div',null,{className:'agenda-legend'})
+ for(const [key,label] of Object.entries(agendaCategories).filter(([k])=>k!=='finance'||account.permissions.finance===true)){const item=node('span');item.append(node('i',null,{className:'agenda-dot '+key}),node('span',label));legend.append(item)}
+ wrapper.append(legend)
+ const list=agendaDay?filtered.filter(e=>e.date===agendaDay):filtered
+ const listHeader=node('div',null,{className:'agenda-list-header'})
+ listHeader.append(node('h3',agendaDay?'Compromissos de '+date(agendaDay):'Compromissos do mês'),node('span',list.length+' registro(s)',{className:'portal-muted'}))
+ if(agendaDay)listHeader.append(button('Ver mês completo',()=>{agendaDay='';agendaLimit=AGENDA_PAGE_SIZE;render()}))
+ wrapper.append(listHeader)
+ if(!list.length)wrapper.append(node('p','Nenhum compromisso disponível para este período.',{className:'portal-muted'}))
+ const rows=node('div',null,{className:'agenda-event-list'})
+ for(const e of list.slice(0,agendaLimit)){
+  const row=node('article',null,{className:'agenda-event '+e.kind})
+  const day=node('div',null,{className:'agenda-event-date'});day.append(node('strong',e.date.slice(-2)),node('small',e.date.slice(5,7)+'/'+e.date.slice(0,4)))
+  const content=node('div',null,{className:'agenda-event-content'});content.append(node('small',agendaCategories[e.kind]),node('h4',e.title),node('span',e.status))
+  if(e.competence)content.append(node('small','Competência: '+e.competence.split('-').reverse().join('/')))
+  if(e.balance!==null&&e.kind==='finance')content.append(node('strong',currency.format(e.balance)+' em aberto'))
+  row.append(day,content);rows.append(row)
+ }
+ wrapper.append(rows)
+ if(list.length>agendaLimit){const more=button('Mostrar mais ('+(list.length-agendaLimit)+')',()=>{agendaLimit+=AGENDA_PAGE_SIZE;render()});wrapper.append(more)}
+ wrapper.append(node('p','Os honorários são cobranças do escritório. Prazos tributários de referência não confirmam débito, pagamento ou entrega. Confira as guias e eventuais prorrogações com o contador.',{className:'portal-muted agenda-footnote'}))
+ panel.append(wrapper)
+}
 function render() {
   logout.hidden=false
   renderedDay=portalToday()
@@ -362,6 +428,7 @@ function render() {
   const intro=node('div',null,{className:'portal-page-intro'})
   intro.append(node('span',account.client.name,{className:'portal-muted'}),node('h2',labels[selected],{tabIndex:-1}))
   panel.append(intro)
+  if(selected==='agenda'){renderAgenda(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records
@@ -378,8 +445,6 @@ function render() {
         entry.append(bar)
       }
       panel.append(entry)
-    } else if(selected==='agenda'){
-      panel.append(article(item.title,date(item.date),item.category))
     } else if(selected==='obligations'){
       const entry=article(item.title,'Situação: '+item.status,'Competência: '+(item.competence?item.competence.split('-').reverse().join('/'):'Não informada'),'Prazo: '+date(item.due))
       panel.append(entry)

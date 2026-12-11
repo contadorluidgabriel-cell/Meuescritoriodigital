@@ -606,6 +606,42 @@ await check('Portal navigation stays responsive on slow network and authorizatio
   assert(!errors.length,'runtime errors '+errors.join('; '))
  }finally{hold=false;release?.();await page.close()}
 })
+await check('V16.5.4 agenda month navigation, permissions, categories and bounded large list',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let requests=0
+ const overview={client:{name:'Cliente agenda sintético',type:'PJ',regime:'Simples Nacional'},permissions:{agenda:true,finance:true},finance:[],services:[],documents:[],agenda:[{id:'fee',key:'finance',category:'Financeiro',title:'Honorários exemplo',date:'2026-12-10',status:'open',balance:120},{id:'next',category:'Financeiro',title:'Honorários janeiro',date:'2027-01-10',status:'open',balance:150},...Array.from({length:250},(_,i)=>({id:'ob'+i,category:'Obrigação',title:'Obrigação '+i,date:'2026-12-18',status:'unknown'}))],notices:[],reminders:[],obligations:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente agenda sintético'}).waitFor()
+  await page.getByRole('button',{name:'Agenda',exact:true}).click()
+  assert(await page.locator('.agenda-event').count()===30,'large event list must be bounded')
+  assert(await page.locator('.agenda-month').innerText()==='dezembro de 2026','wrong initial month')
+  await page.getByRole('button',{name:'Impostos e tributos',exact:true}).click()
+  assert(await page.locator('.agenda-event').count()===1,'tax filter')
+  assert((await page.locator('.agenda-event').innerText()).includes('pagamento não informado'),'tax reference status')
+  await page.getByRole('button',{name:'Todos',exact:true}).click()
+  await page.locator('[data-agenda-day="2026-12-18"]').click()
+  assert(await page.locator('.agenda-event').count()===30,'day filter and pagination')
+  await page.getByRole('button',{name:/Mostrar mais/}).click();assert(await page.locator('.agenda-event').count()===60,'pagination')
+  await page.getByRole('button',{name:'Ver mês completo'}).click()
+  await page.getByRole('button',{name:'Próximo mês da agenda'}).click()
+  assert(await page.locator('.agenda-month').innerText()==='janeiro de 2027','year transition')
+  assert(await page.getByRole('heading',{name:'Honorários janeiro',exact:true}).count()===1,'future monthly event')
+  assert((await page.locator('.agenda-event.tax').innerText()).includes('Previsão'),'future DAS falsely confirmed')
+  await page.getByRole('button',{name:'Mês atual',exact:true}).click()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'agenda overflow '+width);await page.screenshot({path:'audit-screenshots/agenda-v1654-'+width+'.png',fullPage:true})}
+  const sample=await page.evaluate(async()=>{const times=[];for(let i=0;i<10;i++){const start=performance.now();document.querySelector('[aria-label="Próximo mês da agenda"]').click();document.querySelector('[aria-label="Mês anterior da agenda"]').click();await new Promise(requestAnimationFrame);times.push(performance.now()-start)}return {times:times.sort((a,b)=>a-b),nodes:document.querySelectorAll('.agenda-event').length}})
+  console.log('AGENDA PERF '+JSON.stringify({records:overview.agenda.length,overviewBytes:Buffer.byteLength(JSON.stringify(overview)),monthSwitchPairMsMedian:sample.times[5],renderedRows:sample.nodes,requests}))
+  assert(sample.nodes===30,'unbounded rendering');assert(requests===1,'month navigation triggered extra network requests')
+  overview.permissions={agenda:true,finance:false};await page.reload();await page.getByRole('button',{name:'Agenda',exact:true}).click()
+  assert(await page.getByRole('button',{name:'Honorários',exact:true}).count()===0,'finance filter exposed without permission')
+  assert(await page.locator('.agenda-event.finance').count()===0,'finance data exposed without permission')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

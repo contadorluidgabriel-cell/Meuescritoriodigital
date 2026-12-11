@@ -10,8 +10,9 @@ export function financeDisplayTotals(finance){
  return Object.fromEntries(Object.entries(totals).map(([key,value])=>[key,value/100]))
 }
 // Civil dates in the office time zone; competence is never used to classify a due date.
+const officeDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem',year:'numeric',month:'2-digit',day:'2-digit'})
 export function portalToday(now=new Date()){
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]))
+ const parts=Object.fromEntries(officeDateFormatter.formatToParts(now).map(p=>[p.type,p.value]))
  return parts.year+'-'+parts.month+'-'+parts.day
 }
 const validDay=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v
@@ -50,7 +51,9 @@ export function portalNavigation(permissions={}){
 // December 2026 checked 2026-12-11 against the RFB agenda:
 // https://www.gov.br/receitafederal/pt-br/assuntos/agenda-tributaria/2026/Dezembro/dia-21-12-2026
 const verifiedDasDates=Object.freeze({'2026-12':'2026-12-21'})
-const shiftMonth=(month,n)=>{const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+n);return d.toISOString().slice(0,7)}
+export const shiftMonth=(month,n)=>{const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+n);return d.toISOString().slice(0,7)}
+const validMonth=m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&validDay(m+'-01')
+const regularDasDate=month=>{if(verifiedDasDates[month])return verifiedDasDates[month];const d=new Date(month+'-20T12:00:00Z');while([0,6].includes(d.getUTCDay()))d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
 const taxRegime=client=>client?.type==='PJ'&&['MEI','Simples Nacional'].includes(client.regime)?client.regime:''
 const dasTitle=value=>/^DAS(?:[\s–—-]+(?:MEI|SIMPLES NACIONAL))?$/i.test(String(value||'').trim())
 export function nextTaxReference(account={},today=portalToday()){
@@ -59,12 +62,7 @@ export function nextTaxReference(account={},today=portalToday()){
  const events=rows(account.agenda).filter(e=>e&&validDay(e.date)&&e.date>=today&&e.category!=='Financeiro'&&e.key!=='finance'&&!String(e.id||'').startsWith('finance|')&&!['completed','paid','cancelled'].includes(e.status)).sort((a,b)=>a.date.localeCompare(b.date))
  if(!regime){const next=events[0];return {key:'agenda',label:'Próximos prazos',value:next?.date||'',kind:'date',detail:next?.title||'Nenhum prazo não financeiro publicado',competence:next?.competence||'',reference:next?'published':'none'}}
  const currentMonth=today.slice(0,7)
- const regularDate=month=>{
-  if(verifiedDasDates[month])return verifiedDasDates[month]
-  const d=new Date(month+'-20T12:00:00Z')
-  while([0,6].includes(d.getUTCDay()))d.setUTCDate(d.getUTCDate()+1)
-  return d.toISOString().slice(0,10)
- }
+ const regularDate=regularDasDate
  const published=events.find(e=>dasTitle(e.title)&&(/^\d{4}-(0[1-9]|1[0-2])$/).test(e.competence||''))
  if(published)return {key:'agenda',label:'Impostos e tributos',value:published.date,kind:'date',detail:published.title,competence:published.competence,reference:'published'}
  const month=regularDate(currentMonth)>=today?currentMonth:shiftMonth(currentMonth,1)
@@ -82,4 +80,37 @@ export function portalHomeSummary(account={},today=portalToday()){
  }
  if(p.services===true)cards.push({key:'services',label:'Serviços e processos',value:rows(account.services).filter(s=>!['Concluído','Cancelado'].includes(s.status)).length,kind:'count',detail:'Em andamento'})
  return cards
+}
+
+// Monthly calendar only uses already-authorized projections and explicit general DAS references.
+// Unverified historical tax deadlines are not reconstructed. No inference of tax debt or settlement.
+export const agendaCategories=Object.freeze({finance:'Honorários',tax:'Impostos e tributos',obligation:'Obrigações'})
+export const agendaMonthLabel=month=>new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'))
+export function agendaCalendarDays(month){
+ if(!validMonth(month))return []
+ const first=new Date(month+'-01T12:00:00Z'),next=new Date(shiftMonth(month,1)+'-01T12:00:00Z')
+ const offset=first.getUTCDay(),count=Math.round((next-first)/86400000)
+ return Array.from({length:Math.ceil((offset+count)/7)*7},(_,i)=>i<offset||i>=offset+count?null:month+'-'+String(i-offset+1).padStart(2,'0'))
+}
+export function agendaMonthEvents(account={},month,today=portalToday()){
+ if(account.permissions?.agenda!==true||!validMonth(month)||!validDay(today))return []
+ const all=rows(account.agenda).filter(e=>e&&validDay(e.date)&&typeof e.title==='string'&&e.title.trim()&&!['cancelled','paid'].includes(e.status))
+ const isFinance=e=>e.category==='Financeiro'||e.key==='finance'||String(e.id||'').startsWith('finance|')
+ const events=[],seen=new Set()
+ for(const e of all){
+  if(!e.date.startsWith(month)||isFinance(e)&&account.permissions.finance!==true)continue
+  const kind=isFinance(e)?'finance':dasTitle(e.title)||e.category==='Tributário'?'tax':'obligation'
+  const id=String(e.id||kind+'|'+e.title+'|'+e.date)
+  if(seen.has(id))continue;seen.add(id)
+  const status=kind==='finance'&&e.status==='open'?(e.date<today?'Em atraso':e.date===today?'Vence hoje':'A vencer'):e.status==='completed'?(kind==='tax'?'Obrigação concluída · pagamento não informado':'Concluída'):kind==='tax'?'Prazo publicado · pagamento não informado':'Em acompanhamento'
+  events.push({id,title:e.title,date:e.date,competence:validMonth(e.competence)?e.competence:'',kind,status,reference:'published',balance:kind==='finance'&&typeof e.balance==='number'&&Number.isFinite(e.balance)&&e.balance>0?e.balance:null})
+ }
+ const regime=taxRegime(account.client),competence=shiftMonth(month,-1)
+ // Published records, even completed or moved to another month, override the general reference for their competence.
+ const exists=all.some(e=>!isFinance(e)&&dasTitle(e.title)&&(e.competence===competence||!validMonth(e.competence)&&e.date.startsWith(month)))
+ if(regime&&!exists&&(month>=today.slice(0,7)||verifiedDasDates[month])){
+  const general=!!verifiedDasDates[month]
+  events.push({id:'tax-reference|'+month,title:regime==='MEI'?'DAS-MEI':'DAS — Simples Nacional',date:regularDasDate(month),competence,kind:'tax',status:general?'Calendário geral · pagamento não informado':'Previsão · confirme a guia',reference:general?'general':'estimate',balance:null})
+ }
+ return events.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'pt-BR'))
 }
