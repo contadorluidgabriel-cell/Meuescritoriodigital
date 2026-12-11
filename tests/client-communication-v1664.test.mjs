@@ -10,3 +10,27 @@ test('contact links use explicit client and no internal data by default',()=>{as
 
 import {completionNoticeKey,groupKey} from '../homologacao/notice-center.mjs'
 test('completion identity stays stable on retry and reopening, isolates clients, kinds, records and documents',()=>{const base=['office','a','document-a','task','t'];const key=completionNoticeKey(...base);assert.equal(groupKey(key),true);assert.equal(completionNoticeKey(...base),key);for(let i=0;i<base.length;i++){const other=base.slice();other[i]+='-other';assert.notEqual(completionNoticeKey(...other),key)}})
+
+test('hotfix: contact requires a direct record belonging exclusively to its recipient',()=>{
+ assert.equal(communicationClient([a,b],'b',task),null)
+ assert.equal(communicationClient([a,b],'a',{clienteId:'a',entityType:'client'}),a)
+ assert.equal(communicationClient([a,b],'a',{clienteId:'b'}),null)
+ assert.equal(communicationClient([a,b],'a',{clientId:'a',clienteId:'b'}),null)
+ assert.equal(communicationClient([a,b],'a',{}),null)
+ assert.equal(communicationClient([a,b],'a'),a)
+})
+test('hotfix: malformed and over-limit tasks cannot publish completion',()=>{
+ const check=patch=>completedCommunicationSource({...payload,med_tarefas:[{...task,...patch}]},'a','task','t')
+ for(const subtarefas of [{},'invalid',[null],[[]]])assert.equal(check({subtarefas}),false)
+ assert.equal(check({subtarefas:[{concluida:false}]}),false)
+ assert.equal(check({quantitativo:true,quantidadeTotal:10,quantidadeConcluida:11}),false)
+ assert.equal(check({quantitativo:true,quantidadeTotal:10,quantidadeConcluida:10}),true)
+ assert.equal(check({subtarefas:[]}),true)
+})
+test('hotfix: process completion requires at least one valid active settled step',()=>{
+ const p=payload.med_processos[0]
+ const check=etapas=>completedCommunicationSource({...payload,med_processos:[{...p,etapas}]},'a','process','p')
+ for(const etapas of [[],{},'invalid',[null],[[]],[{ativa:false,status:'Concluída'}],[{status:'Pendente'}]])assert.equal(check(etapas),false)
+ assert.equal(check([{status:'Concluída'}]),true)
+ assert.equal(check([{status:'Não se aplica'},{ativa:false,status:'Pendente'}]),true)
+})

@@ -192,4 +192,18 @@ function legacyCompatibilityFile() {
     },
   }
 }
-export default defineConfig({ plugins: [react(), legacyCompatibilityFile()], build: { target: 'es2022' } })
+// Bind the visible release to package.json after legacy build patches, without rewriting their inputs.
+const releaseVersion = JSON.parse(readFileSync(`${root}package.json`, 'utf8')).version
+function releaseChromeVersion() {
+  return {
+    name: 'med-release-chrome-version',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.replaceAll('\\','/').split('?')[0].endsWith('/src/components/AppChrome.jsx')) return null
+      const label = /\{identity\.system\}\s*·\s*V\d+(?:\.\d+)+(?:-hotfix\.\d+)?/
+      if (!label.test(source)) throw new Error('MED release label not found in AppChrome')
+      return source.replace(label, () => '{identity.system} · V' + releaseVersion)
+    }
+  }
+}
+export default defineConfig({ plugins: [releaseChromeVersion(), react(), legacyCompatibilityFile()], build: { target: 'es2022' } })
