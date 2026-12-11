@@ -76,7 +76,7 @@ export function portalHomeSummary(account={},today=portalToday()){
  }
  if(p.agenda===true){
   const tax=nextTaxReference(account,today);if(tax)cards.push(tax)
-  cards.push({key:'obligations',label:'Obrigações',value:rows(account.obligations).filter(o=>o.status!=='Concluída').length,kind:'count',detail:'Em acompanhamento'})
+  cards.push({key:'obligations',label:'Obrigações',value:obligationStats(portalObligationList(account)).open,kind:'count',detail:'Em acompanhamento'})
  }
  if(p.services===true)cards.push({key:'services',label:'Serviços e processos',value:rows(account.services).filter(s=>!['Concluído','Cancelado'].includes(s.status)).length,kind:'count',detail:'Em andamento'})
  return cards
@@ -103,7 +103,7 @@ export function agendaMonthEvents(account={},month,today=portalToday()){
   const id=String(e.id||kind+'|'+e.title+'|'+e.date)
   if(seen.has(id))continue;seen.add(id)
   const status=kind==='finance'&&e.status==='open'?(e.date<today?'Em atraso':e.date===today?'Vence hoje':'A vencer'):e.status==='completed'?(kind==='tax'?'Obrigação concluída · pagamento não informado':'Concluída'):kind==='tax'?'Prazo publicado · pagamento não informado':'Em acompanhamento'
-  events.push({id,title:e.title,date:e.date,competence:validMonth(e.competence)?e.competence:'',kind,status,reference:'published',balance:kind==='finance'&&typeof e.balance==='number'&&Number.isFinite(e.balance)&&e.balance>0?e.balance:null})
+  events.push({id,title:e.title,date:e.date,competence:validMonth(e.competence)||/^\d{4}$/.test(e.competence||'')?e.competence:'',kind,status,reference:'published',balance:kind==='finance'&&typeof e.balance==='number'&&Number.isFinite(e.balance)&&e.balance>0?e.balance:null})
  }
  const regime=taxRegime(account.client),competence=shiftMonth(month,-1)
  // Published records, even completed or moved to another month, override the general reference for their competence.
@@ -119,4 +119,28 @@ export function serviceGroup(status){return status==='Concluído'?'completed':st
 export function portalServiceList(account={},filter='active'){
  if(account.permissions?.services!==true)return []
  return rows(account.services).filter(s=>s&&typeof s.title==='string'&&(filter==='all'||serviceGroup(s.status)===filter))
+}
+
+export const obligationDepartments=Object.freeze(['Contábil','Fiscal','Departamento Pessoal','Societário','Administrativo','Outros','Não informado'])
+export const obligationCompetenceLabel=v=>validMonth(v)?v.split('-').reverse().join('/'):typeof v==='string'&&/^\d{4}$/.test(v)?'Ano '+v:'Não informada'
+export function obligationTiming(o,today=portalToday()){
+ if(o.status==='Concluída')return 'completed'
+ if(o.status==='Situação não informada'||!['Pendente','Em andamento','Aguardando cliente'].includes(o.status))return 'unknown'
+ if(!validDay(o.due)||!validDay(today))return 'undated'
+ if(o.due<today)return 'overdue'
+ return 'upcoming'
+}
+export function portalObligationList(account={},filters={},today=portalToday()){
+ if(account.permissions?.agenda!==true)return []
+ const seen=new Set()
+ const data=rows(account.obligations).filter(o=>o&&typeof o.title==='string'&&o.title.trim()&&typeof o.id==='string'&&!seen.has(o.id)&&seen.add(o.id))
+ return data.map(o=>({id:o.id,title:o.title,due:validDay(o.due)?o.due:'',competence:validMonth(o.competence)||/^\d{4}$/.test(o.competence||'')?o.competence:'',department:obligationDepartments.includes(o.department)?o.department:'Não informado',status:['Pendente','Em andamento','Aguardando cliente','Concluída'].includes(o.status)?o.status:'Situação não informada',timing:obligationTiming(o,today)})).filter(o=>{
+  const {department='all',competence='all',status='all'}=filters
+  return (department==='all'||o.department===department)&&(competence==='all'||(competence==='none'?!o.competence:o.competence===competence))&&(status==='all'||(status==='open'?o.timing!=='completed':o.timing===status))
+ }).sort((a,b)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99')||a.title.localeCompare(b.title,'pt-BR'))
+}
+export function obligationStats(list){
+ const r={open:0,overdue:0,completed:0,unknown:0}
+ for(const o of rows(list)){if(o.timing==='completed')r.completed++;else{r.open++;if(o.timing==='overdue')r.overdue++;if(o.timing==='unknown')r.unknown++}}
+ return r
 }

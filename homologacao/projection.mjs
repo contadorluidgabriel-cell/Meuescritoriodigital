@@ -33,10 +33,10 @@ export function project(account, data, publications, requests) {
     const item=matches.length===1?servicePortalItem(matches[0],p):null
     return item?[item]:[]
   }) : []
-  const obligations = active('agenda').flatMap(p => {
-    const item = sources.agenda.find(o => o.id === p.source_id)
-    return item ? [{...item,id:p.id,title:p.title}] : []
-  })
+  const obligations = permissions.agenda ? active('agenda').flatMap(p => {
+    const matches=sources.agenda.filter(o => o.id === p.source_id)
+    return matches.length===1 ? [{...matches[0],id:p.id,title:p.title}] : []
+  }) : []
   const agenda=permissions.agenda ? preparationAgenda(finance, obligations) : []
   return {
     client:companyPortalProfile(client),

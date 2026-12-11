@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -20,6 +20,7 @@ let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=
 const AGENDA_PAGE_SIZE=30
 let serviceFilter='active',serviceLimit=20
 const expandedServices=new Set()
+let obligationFilter='open',obligationDepartment='all',obligationCompetence='all',obligationLimit=25
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -60,6 +61,7 @@ function signIn(mode='login',activationCode='') {
   document.body.classList.remove('portal-signed-in')
   financeStatus='payable'
   serviceFilter='active';serviceLimit=20;expandedServices.clear()
+  obligationFilter='open';obligationDepartment='all';obligationCompetence='all';obligationLimit=25
   agendaMonth='';agendaCategory='all';agendaDay='';agendaLimit=AGENDA_PAGE_SIZE
   renderedDay=''
   financePeriod='all'
@@ -469,6 +471,55 @@ function renderServices(panel){
  if(visible.length>serviceLimit)wrap.append(button('Mostrar mais ('+(visible.length-serviceLimit)+')',()=>{serviceLimit+=20;render()}))
  panel.append(wrap)
 }
+function renderObligations(panel){
+ const today=renderedDay||portalToday(),all=portalObligationList(account,{},today)
+ const depts=obligationDepartments.filter(d=>all.some(o=>o.department===d)),competences=[...new Set(all.map(o=>o.competence).filter(Boolean))].sort().reverse()
+ if(obligationDepartment!=='all'&&!depts.includes(obligationDepartment))obligationDepartment='all'
+ if(obligationCompetence!=='all'&&obligationCompetence!=='none'&&!competences.includes(obligationCompetence))obligationCompetence='all'
+ const scope={department:obligationDepartment,competence:obligationCompetence},stats=obligationStats(portalObligationList(account,scope,today))
+ const visible=portalObligationList(account,{...scope,status:obligationFilter},today)
+ const wrap=node('section',null,{className:'portal-obligations-center'})
+ wrap.append(node('p','Acompanhe as obrigações publicadas pelo escritório, por departamento e competência.',{className:'portal-muted'}))
+ const metrics=node('div',null,{className:'obligation-stats'})
+ for(const [key,label,count] of [['open','Em acompanhamento',stats.open],['overdue','Prazo vencido',stats.overdue],['completed','Concluídas',stats.completed]]){
+  const card=button('',()=>{obligationFilter=key;obligationLimit=25;render();root.querySelector('.obligation-tabs [aria-pressed=true]')?.focus()})
+  card.className='obligation-stat '+key;card.append(node('span',label),node('strong',String(count)));metrics.append(card)
+ }
+ wrap.append(metrics)
+ const filters=node('div',null,{className:'obligation-filters'})
+ const department=node('select');department.append(node('option','Todos',{value:'all'}));for(const d of depts)department.append(node('option',d,{value:d}));department.value=obligationDepartment
+ department.addEventListener('change',()=>{obligationDepartment=department.value;obligationLimit=25;render();root.querySelector('.obligation-filters select')?.focus()})
+ const competence=node('select');competence.append(node('option','Todas',{value:'all'}));for(const c of competences)competence.append(node('option',obligationCompetenceLabel(c),{value:c}));if(all.some(o=>!o.competence))competence.append(node('option','Não informada',{value:'none'}));competence.value=obligationCompetence
+ competence.addEventListener('change',()=>{obligationCompetence=competence.value;obligationLimit=25;render();root.querySelectorAll('.obligation-filters select')[1]?.focus()})
+ filters.append(field('Departamento',department),field('Competência',competence));wrap.append(filters)
+ const tabs=node('nav',null,{className:'obligation-tabs'});tabs.setAttribute('aria-label','Situação das obrigações')
+ for(const [key,label] of [['open','Em acompanhamento'],['overdue','Prazo vencido'],['upcoming','A vencer'],['completed','Concluídas'],['undated','Sem prazo'],['unknown','Situação não informada'],['all','Todas']]){
+  const control=button(label,()=>{obligationFilter=key;obligationLimit=25;render();root.querySelector('.obligation-tabs [aria-pressed=true]')?.focus()});control.setAttribute('aria-pressed',String(obligationFilter===key));tabs.append(control)
+ }
+ wrap.append(tabs,node('p',visible.length+' obrigação(ões) neste filtro',{className:'portal-muted'}))
+ if(!visible.length)wrap.append(node('p',all.length?'Nenhuma obrigação corresponde aos filtros.':'Nenhuma obrigação foi disponibilizada pelo escritório.',{className:'portal-muted'}))
+ const list=node('div',null,{className:'obligation-list'})
+ for(const item of visible.slice(0,obligationLimit)){
+  const entry=node('article',null,{className:'obligation-card '+item.timing}),head=node('div',null,{className:'obligation-card-head'})
+  head.append(node('span',item.department,{className:'obligation-department'}),node('span',item.status,{className:'obligation-status'}))
+  entry.append(head,node('h3',item.title))
+  const details=node('div',null,{className:'obligation-details'})
+  for(const [label,value] of [['Competência',obligationCompetenceLabel(item.competence)],['Prazo',item.due?date(item.due):'Não informado']]){
+   const cell=node('div');cell.append(node('small',label),node('strong',value));details.append(cell)
+  }
+  entry.append(details)
+  if(item.timing==='overdue')entry.append(node('p','Prazo vencido · conclusão não registrada',{className:'obligation-deadline'}))
+  if(item.timing==='upcoming')entry.append(node('p',item.due===today?'Prazo de hoje':'Prazo a vencer',{className:'portal-muted'}))
+  if(item.due&&Array.isArray(account.agenda)&&account.agenda.some(e=>e.id==='obligation|'+item.id+'|'+item.due)){
+   const control=button('Ver na Agenda',()=>{agendaMonth=item.due.slice(0,7);agendaDay=item.due;agendaCategory='all';agendaLimit=AGENDA_PAGE_SIZE;void navigate('agenda')});control.className='obligation-agenda-link';entry.append(control)
+  }
+  list.append(entry)
+ }
+ wrap.append(list)
+ if(visible.length>obligationLimit)wrap.append(button('Mostrar mais ('+(visible.length-obligationLimit)+')',()=>{obligationLimit+=25;render()}))
+ wrap.append(node('p','A situação reflete o registro do escritório. A conclusão de uma obrigação não confirma pagamento de tributos nem regularidade fiscal.',{className:'portal-muted'}))
+ panel.append(wrap)
+}
 function render() {
   logout.hidden=false
   renderedDay=portalToday()
@@ -485,6 +536,7 @@ function render() {
   panel.append(intro)
   if(selected==='agenda'){renderAgenda(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='services'){renderServices(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='obligations'){renderObligations(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records
@@ -492,9 +544,6 @@ function render() {
   for(const item of visible) {
     if(selected==='finance') {
       panel.append(financeCard(item))
-    } else if(selected==='obligations'){
-      const entry=article(item.title,'Situação: '+item.status,'Competência: '+(item.competence?item.competence.split('-').reverse().join('/'):'Não informada'),'Prazo: '+date(item.due))
-      panel.append(entry)
     } else if(selected==='documents'){
       const entry=article(item.title)
       const control=button('Baixar '+item.title,()=>download(item.id,control))

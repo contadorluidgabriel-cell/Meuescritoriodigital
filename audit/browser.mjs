@@ -663,6 +663,37 @@ await check('V16.5.5 service tracking, timeline, history and permission gate',as
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await page.close()}
 })
+await check('V16.5.6 obligations filters, annual competence, agenda link and private scope',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente obrigações sintético',type:'PJ'},permissions:{agenda:true},finance:[],services:[],documents:[],notices:[],reminders:[],obligations:[{id:'f',title:'Apuração de exemplo',department:'Fiscal',competence:'2026-11',due:'2026-12-10',status:'Pendente'},{id:'d',title:'Folha de exemplo',department:'Departamento Pessoal',competence:'2026-12',due:'2026-12-20',status:'Aguardando cliente'},{id:'a',title:'Declaração anual de exemplo',department:'Contábil',competence:'2026',due:'2026-12-01',status:'Concluída'},...Array.from({length:60},(_,i)=>({id:'o'+i,title:'Obrigação futura '+i,department:'Fiscal',competence:'2027-01',due:'2027-02-20',status:'Pendente'}))],agenda:[{id:'obligation|f|2026-12-10',title:'Apuração de exemplo',date:'2026-12-10',category:'Obrigação',status:'unknown',competence:'2026-11'}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente obrigações sintético'}).waitFor()
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Obrigações',exact:true}).click()
+  assert(await page.locator('.obligation-card').count()===25,'unbounded initial list')
+  await page.getByLabel('Departamento',{exact:true}).selectOption('Fiscal')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2026-11')
+  assert(await page.locator('.obligation-card').count()===1,'competence and department filter')
+  assert(await page.getByText('Prazo vencido · conclusão não registrada',{exact:true}).isVisible(),'deadline status')
+  await page.getByRole('button',{name:'Ver na Agenda',exact:true}).click()
+  assert(await page.getByRole('heading',{name:'Compromissos de 10/12/2026'}).isVisible(),'agenda day link')
+  await page.getByRole('button',{name:'Mais',exact:true}).click();await page.getByRole('button',{name:'Obrigações',exact:true}).click()
+  await page.getByLabel('Departamento',{exact:true}).selectOption('all');await page.getByLabel('Competência',{exact:true}).selectOption('2026')
+  await page.locator('.obligation-tabs').getByRole('button',{name:'Concluídas',exact:true}).click()
+  await page.getByRole('heading',{name:'Declaração anual de exemplo'}).waitFor()
+  assert(await page.getByText('Ano 2026',{exact:true}).last().isVisible(),'annual competence')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2027-01')
+  await page.locator('.obligation-tabs').getByRole('button',{name:'A vencer',exact:true}).click()
+  assert(await page.locator('.obligation-card').count()===25,'future filter')
+  await page.getByRole('button',{name:/Mostrar mais/}).click();assert(await page.locator('.obligation-card').count()===50,'pagination')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'obligation overflow '+width)}
+  assert(requests===1,'obligation navigation caused new requests')
+  overview.permissions={};await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor();assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'revoked permission')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

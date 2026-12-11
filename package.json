@@ -1,7 +1,7 @@
 {
   "name": "meu-escritorio-digital-v12",
   "private": true,
-  "version": "16.5.5",
+  "version": "16.5.6",
   "type": "module",
   "scripts": {
     "dev": "vite",

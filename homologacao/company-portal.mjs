@@ -26,6 +26,6 @@ export function companyPortalProfile(client={}){
 export function companyPortalObligations(permissions,obligations){
  if(permissions?.agenda!==true)return []
  return (Array.isArray(obligations)?obligations:[]).map(o=>({
-  id:o.id,title:o.title,due:o.due,competence:o.competence,status:o.status
+  id:o.id,title:o.title,due:o.due,competence:o.competence,status:o.status,...(['Contábil','Fiscal','Departamento Pessoal','Societário','Administrativo','Outros'].includes(o.department)?{department:o.department}:{})
  }))
 }
