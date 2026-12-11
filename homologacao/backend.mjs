@@ -102,7 +102,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     if (!isUuid(sessionId)) throw denied()
     const member = await first(db,`select w.id from public.office_workspaces w
       join public.office_members m on m.workspace_id=w.id and m.user_id=w.owner_user_id
-      join auth.sessions s on s.user_id=w.owner_user_id
+      join med_security.portal_v16_owner_sessions s on s.user_id=w.owner_user_id
       where w.id=$1 and w.owner_user_id=$2 and m.role='admin' and m.status='active'
       and s.id=$3 and (s.not_after is null or s.not_after>now())
       and not exists(select 1 from med_security.platform_pauses p where p.workspace_id=w.id)`,[office,user.id,sessionId])
@@ -240,7 +240,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           // A previously persisted alias lets a retry reconcile a provider creation that succeeded
           // before the database commit. The marker is set only through the Auth Admin API.
           const marker = hash(office+':'+id+':'+current.alias)
-          const orphan = await first(db,'select id from auth.users where email=$1 and raw_app_meta_data->>\'portal_binding\'=$2',[current.alias,marker])
+          const orphan = await first(db,'select id from med_security.portal_v16_auth_users where email=$1 and raw_app_meta_data->>\'portal_binding\'=$2',[current.alias,marker])
           if (orphan) {
             binding.userId = orphan.id
             await updatePortalPassword(service.auth.admin,binding,body.password)
@@ -275,7 +275,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       const id=key.client_id
       await lock(db,id)
       const current = await first(db,'select a.*,p.permissions as prepared_permissions from '+tbl('accounts')+' a join '+tbl('sessions')+` s
-        using (workspace_id,client_id) join auth.users u on u.id=a.user_id
+        using (workspace_id,client_id) join med_security.portal_v16_auth_users u on u.id=a.user_id
         join med_security.portal_password_accounts p on p.workspace_id=a.workspace_id and p.client_id=a.client_id
         where s.token_hash=$1 and a.workspace_id=$2 and a.client_id=$3 and s.until_at>now()
         and a.state='active' and p.status='prepared' and p.document_key=a.document_key

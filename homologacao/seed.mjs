@@ -80,21 +80,19 @@ try {
     alter table med_security.platform_pauses enable row level security;
     create table public.crm_members(user_id uuid references auth.users(id));
     alter table public.crm_members enable row level security;`)
-  for (const path of ['portal/security-v155-foundation.sql','portal/security-v156-exclusive.sql','portal/security-v1561-owner.sql','homologacao/schema.sql','homologacao/document-upload.sql']) {
+  for (const path of ['portal/security-v155-foundation.sql','portal/security-v156-exclusive.sql','portal/security-v1561-owner.sql','homologacao/schema.sql','homologacao/document-upload.sql','homologacao/release/runtime-views.sql']) {
     await db.query(assets(path))
   }
-  // Dedicated localhost-only role. Internal Auth columns are read for live session checks.
+  // Dedicated localhost-only role reads the same scoped Auth views as release.
   await db.query(`create role med_portal_local login password '${backendPassword}';
-    grant usage on schema public,med_security,auth to med_portal_local;
-    grant select(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous,banned_until) on auth.users to med_portal_local;
-    grant select(id,user_id,not_after) on auth.sessions to med_portal_local;
+    grant usage on schema public,med_security to med_portal_local;
+    grant select on med_security.portal_v16_auth_users,med_security.portal_v16_owner_sessions to med_portal_local;
     grant select on public.office_workspaces,public.office_members,public.office_workspace_snapshots,med_security.platform_pauses to med_portal_local;
     grant select,insert on med_security.portal_office_links to med_portal_local;
     grant select,insert,update on med_security.portal_password_accounts to med_portal_local;
     grant select,insert,update on med_security.portal_v16_accounts, med_security.portal_v16_requests to med_portal_local;
     grant select,insert,update,delete on med_security.portal_v16_sessions,med_security.portal_v16_attempts,med_security.portal_v16_publications to med_portal_local;
     grant insert on med_security.portal_v16_events to med_portal_local;`)
-  await db.query(assets('homologacao/role-policies.sql'))
   const tables=['public.office_workspaces','public.office_members','public.office_workspace_snapshots','med_security.platform_pauses',
     'med_security.portal_office_links','med_security.portal_password_accounts','med_security.portal_v16_accounts','med_security.portal_v16_requests',
     'med_security.portal_v16_sessions','med_security.portal_v16_publications']
