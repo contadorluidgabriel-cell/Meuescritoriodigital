@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createECDH,createPublicKey,verify} from 'node:crypto'
 import {pushConfiguration,pushEndpoint,pushAuthorization,sendPortalPush,dispatchPortalPush} from './push.mjs'
 const key=createECDH('prime256v1');key.generateKeys()
-const config=pushConfiguration({MED_PORTAL_PUSH_ENABLED:'true',MED_PORTAL_PUSH_PRIVATE_KEY:key.getPrivateKey().toString('base64url'),MED_PORTAL_PUSH_SUBJECT:'mailto:push@example.invalid'})
+const config=pushConfiguration({MED_PORTAL_PUSH_ENABLED:'true',MED_PORTAL_PUSH_PRIVATE_KEY:Buffer.from(key.getPrivateKey('hex').padStart(64,'0'),'hex').toString('base64url'),MED_PORTAL_PUSH_SUBJECT:'mailto:push@example.invalid'})
 const endpoint='https://fcm.googleapis.com/fcm/send/synthetic-device'
 test('disabled or invalid VAPID settings fail closed',()=>{
  assert.equal(pushConfiguration({}),null)

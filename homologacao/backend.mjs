@@ -415,7 +415,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           publication.kind!=='documents' || !publication.source_id.startsWith('drive:'))
         if(current.permissions.notices===true)publications.push(...await listNoticeDeliveries(db,id,data.document))
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
-        return project(current,data,publications,requests)
+        return {...project(current,data,publications,requests),pushAvailable:!!config.push&&current.permissions.notices===true}
       }
       if(['push-config','push-enable','push-disable'].includes(operation)){
         if(!config.push)return {available:false}
@@ -474,9 +474,15 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       const key = await first(db,'select client_id from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
       if (!key) return
       await lock(db,key.client_id)
-      const endpoint=config.push&&pushEndpoint(body.endpoint)
-      if(endpoint)await db.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and endpoint=$3',[office,key.client_id,endpoint])
       await db.query('delete from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
+      const endpoint=pushEndpoint(body.endpoint)
+      if(endpoint){
+        // Cleanup is optional: an absent push migration must never prevent session revocation.
+        await db.query('savepoint portal_push_logout')
+        try{await db.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and endpoint=$3',[office,key.client_id,endpoint])}
+        catch{await db.query('rollback to savepoint portal_push_logout')}
+        await db.query('release savepoint portal_push_logout')
+      }
     })
   }
 

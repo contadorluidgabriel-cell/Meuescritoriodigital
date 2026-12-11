@@ -680,7 +680,7 @@ bell?.addEventListener('click',()=>navigate('notifications'))
 profile?.addEventListener('click',()=>navigate('account'))
 function renderNotifications(panel){
  const wrap=node('section',null,{className:'portal-attention-center'}),items=portalNotifications(account,renderedDay||portalToday())
- wrap.append(node('p','Avisos atuais dos módulos habilitados. Lembretes aparecem nos cinco dias anteriores e no dia do vencimento. Não são mensagens push.',{className:'portal-muted'}))
+ wrap.append(node('p','Avisos atuais dos módulos habilitados. Lembretes aparecem nos cinco dias anteriores e no dia do vencimento. Novos comunicados podem gerar push quando habilitado; os lembretes de prazos ficam nesta central.',{className:'portal-muted'}))
  if(!items.length)wrap.append(node('p','Nenhum aviso atual.',{className:'portal-muted'}))
  for(const item of items.slice(0,100)){
   const card=node('article',null,{className:'portal-attention-item'}),icon=node('div',null,{className:'portal-attention-icon'});icon.append(glyph(item.module))
@@ -729,9 +729,17 @@ function pushDeviceCard(){
    if(!config.available)throw Error('O escritório ainda não habilitou notificações push para este acesso.')
    if(mode==='check'){status.textContent=config.enabled?'Notificações ativas neste dispositivo.':'Notificações ainda não ativadas.';return}
    if(generation!==sessionGeneration||!account||loggingOut)return
-   if(!sub){sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(config.publicKey)});created=true}
+   const desiredKey=keyBytes(config.publicKey)
+   const currentKey=sub?.options?.applicationServerKey
+   if(currentKey&&String(new Uint8Array(currentKey))!==String(desiredKey)){
+    try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
+    sub=null
+   }
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   if(!sub){sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:desiredKey});created=true}
    if(generation!==sessionGeneration||!account||loggingOut){if(created)await sub.unsubscribe();return}
    const result=await api('push-enable',{endpoint:sub.endpoint})
+   if(generation!==sessionGeneration||!account||loggingOut){if(created)await sub.unsubscribe();return}
    if(!result.enabled)throw Error('Não foi possível confirmar a ativação.')
    status.textContent='Notificações ativadas neste dispositivo.'
   }catch(e){if(created&&sub)await sub.unsubscribe().catch(()=>{});status.textContent=e.message||'Não foi possível atualizar as notificações.'}
@@ -759,7 +767,7 @@ function renderAccount(panel){
  appearance.append(field('Tema do Portal',select))
  const security=node('section',null,{className:'portal-settings-card'});security.append(node('h3','Segurança'),node('p','Para redefinir a senha ou revogar outros acessos, solicite ao escritório. Não envie senhas ou códigos por mensagem.',{className:'portal-muted'}),button('Solicitar orientação de acesso',()=>navigate('help')))
  const session=node('section',null,{className:'portal-settings-card'});session.append(node('h3','Sessão atual'),node('p','Encerre o acesso neste dispositivo.',{className:'portal-muted'}),button('Encerrar minha sessão',()=>logout.click()))
- wrap.append(appearance,installCard());if(account.permissions?.notices===true)wrap.append(pushDeviceCard());wrap.append(security,session);panel.append(wrap)
+ wrap.append(appearance,installCard());if(account.pushAvailable===true&&account.permissions?.notices===true)wrap.append(pushDeviceCard());wrap.append(security,session);panel.append(wrap)
 }
 function renderHelp(panel){
  const wrap=node('section',null,{className:'portal-help-center'})
