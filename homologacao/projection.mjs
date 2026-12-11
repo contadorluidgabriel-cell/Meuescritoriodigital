@@ -1,3 +1,4 @@
+import {visibleNotices} from './notice-center.mjs'
 import {companyPortalProfile,companyPortalObligations} from './company-portal.mjs'
 import {financePortalData} from './finance-portal.mjs'
 import {directPreviewProcesses} from '../src/lib/portalAdminPreview.js'
@@ -46,7 +47,7 @@ export function project(account, data, publications, requests) {
     agenda,
     obligations:companyPortalObligations(permissions,obligations),
     reminders:permissions.agenda && permissions.notices ? preparationReminders(agenda,day()) : [],
-    notices:permissions.notices ? active('notices').map(p => ({id:p.id,title:p.title,body:p.body})) : [],
+    notices:visibleNotices(active('notices'),permissions,day()),
     driveFolderUrl:permissions.documents ? clientDriveLink(data) : null,
     driveDepartments:permissions.documents ? clientDriveDepartments(data) : [],
     documents:permissions.documents ? active('documents').map(p => ({id:p.id,title:p.title})) : [],

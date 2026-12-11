@@ -22,7 +22,7 @@ const officialPortalUrl='https://portal-cliente-luid-gabriel.vercel.app'
 const portalPreviewUrl=import.meta.env.VITE_MED_PORTAL_V16_PREVIEW_URL || ''
 const portalOrigin=/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(portalPreviewUrl)
  ? portalPreviewUrl : officialPortalUrl
-async function requestOfficialPortal(...args) {
+export async function requestOfficialPortal(...args) {
  const {data:{session}}=await supabase.auth.getSession()
  if(!session)throw Error('Sessão indisponível.')
  return requestPortalAdmin(portalOrigin,session,...args)

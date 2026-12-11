@@ -168,7 +168,7 @@ function PortalV16ClientManagement({client,session,request,portalUrl,update,synt
         <label className="client-field"><span>Mensagem para o cliente</span><textarea name="message" maxLength={1500}/></label>
         <button disabled={busy}>Publicar</button>
       </form>
-      <ul>{data.publications.map(pub=><li key={pub.id}>{labels[pub.kind]} · {pub.title} <button disabled={busy} onClick={()=>perform('unpublish',{id:pub.id})}>Retirar publicação</button></li>)}</ul>
+      <ul>{data.publications.map(pub=><li key={pub.id}>{labels[pub.kind]} · {pub.title} {pub.kind==='notices'&&String(pub.source_id).startsWith('notice-v1:')?<small> · Gerenciar na Central de Comunicados</small>:<button disabled={busy} onClick={()=>perform('unpublish',{id:pub.id})}>Retirar publicação</button>}</li>)}</ul>
       <h3>Solicitações recebidas</h3>
       {data.requests.map(req=><article key={req.id}><h4>{req.title}</h4><p>{req.body}</p>
         <label>Andamento <select disabled={busy} value={req.status} onChange={e=>perform('request-status',{id:req.id,status:e.target.value})}>

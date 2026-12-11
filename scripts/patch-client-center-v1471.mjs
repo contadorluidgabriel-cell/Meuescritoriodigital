@@ -2,9 +2,9 @@ import {readFileSync,writeFileSync} from 'node:fs'
 const replace=(s,a,b)=>{if(!s.includes(a))throw Error('Client center anchor: '+a.slice(0,140));return s.replace(a,b)}
 export function applyClientCenterV1471(root){
  const path=root+'src/components/ClientsReact.jsx';let s=readFileSync(path,'utf8');if(s.includes('MED_CLIENT_CENTER_V1471'))return
- s="import ClientCenter from './ClientCenter.jsx'\nimport PortalAccessDirectory from './PortalAccessDirectory.jsx'\n"+s
+ s="import ClientCenter from './ClientCenter.jsx'\nimport PortalAccessDirectory from './PortalAccessDirectory.jsx'\nimport PortalNoticeCenter from './PortalNoticeCenter.jsx'\n"+s
  s=replace(s,'return <div className="react-module-page client-page-v147">','return <div className="react-module-page client-page-v147">{!details?<>' )
- s=replace(s,'    <section className="react-module-card">','    <PortalAccessDirectory access={access} clients={office.clients} onSelect={setDetails}/>\n    <section className="react-module-card">')
+ s=replace(s,'    <section className="react-module-card">','    <PortalAccessDirectory access={access} clients={office.clients} onSelect={setDetails}/>\n    <PortalNoticeCenter access={access}/>\n    <section className="react-module-card">')
  s=replace(s,'    {editing ? <Modal','    </>:null}\n    {editing ? <Modal')
  s=replace(s,'<ClientDetails client={(office.clients||[]).find(c=>String(c.id)===String(details.id))||details}','<ClientDetails key={details.id} previous={rows[rows.findIndex(c=>String(c.id)===String(details.id))-1]} next={rows.findIndex(c=>String(c.id)===String(details.id))>=0?rows[rows.findIndex(c=>String(c.id)===String(details.id))+1]:null} onSwitch={setDetails} client={(office.clients||[]).find(c=>String(c.id)===String(details.id))||details}')
  s=replace(s,'{details ? <ClientDetails','{details && (office.clients||[]).some(c=>String(c.id)===String(details.id)) ? <ClientDetails')

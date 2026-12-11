@@ -2,7 +2,7 @@ import {isIP} from 'node:net'
 import {cookie,PortalError,ttl} from '../backend.mjs'
 
 const prefix='/api/portal/'
-const clientRoutes=new Set(['login','activate','logout','request','finance-document'])
+const clientRoutes=new Set(['login','activate','logout','request','finance-document','notice-read'])
 const adminRoutes=new Set(['owner','admin'])
 const actions=new Set(['status','issue','recover','revoke','permissions','publish','unpublish','request-status'])
 const fail=(status,error)=>({status,value:{error}})
@@ -66,6 +66,7 @@ export function createPortalHandler({portalOrigin,medOrigin,backend,clientIp}) {
       if(internal){
         const bearer=req.headers.authorization?.match(/^Bearer ([\w.-]+)$/)?.[1]
         if(route==='owner'){send(res,200,await backend.owner(bearer));return}
+        if(['notice-list','notice-create','notice-publish','notice-archive'].includes(body.operation)){send(res,200,await backend.noticeAdmin(bearer,body));return}
         if(!actions.has(body.operation) || body.operation==='publish' && !['services','agenda','notices'].includes(body.kind)){
           throw new PortalError(400,'Operação indisponível.')
         }
@@ -85,6 +86,8 @@ export function createPortalHandler({portalOrigin,medOrigin,backend,clientIp}) {
         if(!Buffer.isBuffer(pdf))throw new PortalError(403,'Documento indisponível.')
         res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+(body.type==='receipt'?'recibo':'fatura')+'.pdf"'})
         res.end(pdf)
+      } else if(route==='notice-read'){
+        send(res,200,await backend.client(session,route,body))
       } else if(route==='logout'){
         await backend.logout(session)
         setCookie(res,'',0)

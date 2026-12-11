@@ -20,6 +20,7 @@ let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=
 const AGENDA_PAGE_SIZE=30
 let serviceFilter='active',serviceLimit=20
 const expandedServices=new Set()
+let noticeFilter='all',noticeLimit=20
 let obligationFilter='open',obligationDepartment='all',obligationCompetence='all',obligationLimit=25
 
 function node(tag,text,props={}) {
@@ -61,6 +62,7 @@ function signIn(mode='login',activationCode='') {
   document.body.classList.remove('portal-signed-in')
   financeStatus='payable'
   serviceFilter='active';serviceLimit=20;expandedServices.clear()
+  noticeFilter='all';noticeLimit=20
   obligationFilter='open';obligationDepartment='all';obligationCompetence='all';obligationLimit=25
   agendaMonth='';agendaCategory='all';agendaDay='';agendaLimit=AGENDA_PAGE_SIZE
   renderedDay=''
@@ -348,7 +350,8 @@ function companyHome(){
   section.append(cards);wrap.append(section)
  }
  if(account.permissions?.notices===true&&Array.isArray(account.notices)&&account.notices.length){
-  const notice=button('',()=>navigate('notices'));notice.className='company-notice-link';notice.append(glyph('notices'),node('span',account.notices.length===1?'1 comunicado disponível':account.notices.length+' comunicados disponíveis'),glyph('arrow'));wrap.append(notice)
+  const important=account.notices.find(n=>n.important===true&&!n.readAt),unread=account.notices.filter(n=>n.canConfirm&&!n.readAt).length
+  const notice=button('',()=>navigate('notices'));notice.className='company-notice-link';notice.append(glyph('notices'),node('span',important?'Comunicado importante: '+important.title:unread?unread+' comunicado(s) aguardando leitura':account.notices.length===1?'1 comunicado disponível':account.notices.length+' comunicados disponíveis'),glyph('arrow'));wrap.append(notice)
  }
  const fields=node('div',null,{className:'company-data-grid'})
  const registration=isPF?[['Nome',c.name]]:[['Razão social',c.name],['Nome fantasia',c.tradeName],['Tributação',c.regime],['Atividade',c.activity]]
@@ -520,6 +523,41 @@ function renderObligations(panel){
  wrap.append(node('p','A situação reflete o registro do escritório. A conclusão de uma obrigação não confirma pagamento de tributos nem regularidade fiscal.',{className:'portal-muted'}))
  panel.append(wrap)
 }
+function renderNotices(panel){
+ const list=Array.isArray(account.notices)?account.notices:[]
+ const wrap=node('section',null,{className:'portal-notices-center'})
+ wrap.append(node('p','Informações e orientações do escritório.',{className:'portal-muted'}))
+ const tabs=node('div',null,{className:'notice-tabs'})
+ for(const [key,label] of [['all','Todos'],['unread','Não confirmados'],['read','Lidos']]){
+  const control=button(label,()=>{noticeFilter=key;noticeLimit=20;render()});control.setAttribute('aria-pressed',String(noticeFilter===key));tabs.append(control)
+ }
+ wrap.append(tabs)
+ const visible=list.filter(n=>noticeFilter==='all'||noticeFilter==='unread'&&n.canConfirm&&!n.readAt||noticeFilter==='read'&&n.readAt)
+ if(!visible.length)wrap.append(node('p','Nenhum comunicado disponível neste filtro.',{className:'portal-muted'}))
+ for(const item of visible.slice(0,noticeLimit)){
+  const card=node('article',null,{className:'portal-notice-card'+(item.important?' important':'')})
+  const top=node('div',null,{className:'notice-head'})
+  top.append(node('span',item.pinned?'Fixado · '+(item.department||'Geral'):item.department||'Geral'),node('small',item.date?date(item.date):'Publicação anterior'))
+  card.append(top)
+  if(item.important)card.append(node('strong','Importante',{className:'notice-important'}))
+  card.append(node('h3',item.title),node('p',item.body,{className:'notice-body'}))
+  if(item.canConfirm){
+   if(item.readAt)card.append(node('small','Leitura confirmada',{className:'portal-muted'}))
+   else{
+    const control=button('Marcar como lido',async()=>{
+     control.disabled=true;const before=account
+     try{const result=await api('notice-read',{id:item.id});if(account===before&&result.readAt){item.readAt=result.readAt;render()}else if(account)void refresh()}
+     catch(e){if(e.status===401)signIn();say(e.message)}finally{control.disabled=false}
+    });card.append(control)
+   }
+  }
+  if(item.action&&portalNavigation(account.permissions).includes(item.action))card.append(button('Abrir '+labels[item.action],()=>navigate(item.action)))
+  wrap.append(card)
+ }
+ if(visible.length>noticeLimit)wrap.append(button('Mostrar mais ('+(visible.length-noticeLimit)+')',()=>{noticeLimit+=20;render()}))
+ if(Array.isArray(account.reminders)&&account.reminders.length){wrap.append(node('h3','Lembretes de prazos'));for(const item of account.reminders.slice(0,30))wrap.append(article(item.title,item.when+' · '+date(item.date),item.message))}
+ panel.append(wrap)
+}
 function render() {
   logout.hidden=false
   renderedDay=portalToday()
@@ -537,6 +575,7 @@ function render() {
   if(selected==='agenda'){renderAgenda(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='services'){renderServices(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='obligations'){renderObligations(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='notices'){renderNotices(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records

@@ -5,6 +5,7 @@ import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPort
   updatePortalPassword, verifyPortalPassword} from '../supabase/functions/_shared/portal-credentials.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
 import {financePortalDocument} from './finance-portal.mjs'
+import {NOTICE_PREFIX,groupKey,noticeMeta,normalizeNotice,noticeDay,noticeStatus,summarizeNotices,eligibleNoticeDirectory} from './notice-center.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
 
 export const bucket = 'portal-v16-homologacao'
@@ -85,12 +86,15 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     if (result.attempts > max) throw new PortalError(429,'Aguarde alguns minutos e tente novamente.')
   }
 
-  async function workspaceData(db,id) {
-    const snapshot = await first(db,`select s.payload from public.office_workspace_snapshots s
+  async function workspaceSnapshot(db) {
+    return first(db,`select s.payload from public.office_workspace_snapshots s
       join public.office_workspaces w on w.id=s.workspace_id
       join public.office_members m on m.workspace_id=w.id and m.user_id=w.owner_user_id
       where w.id=$1 and m.role='admin' and m.status='active'
       and not exists(select 1 from med_security.platform_pauses p where p.workspace_id=w.id)`, [office])
+  }
+  async function workspaceData(db,id) {
+    const snapshot=await workspaceSnapshot(db)
     const clients = rows(snapshot?.payload.med_clientes)
     const matches = clients.filter(c => String(c?.id) === id)
     const client = matches.length===1 ? matches[0] : null
@@ -119,6 +123,55 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     return user
   }
 
+  async function noticeDirectory(db){
+    const snapshot=await workspaceSnapshot(db)
+    if(!snapshot)throw denied()
+    const accounts=(await db.query('select a.client_id,a.document_key,a.state,a.permissions,p.status as prepared_status,p.document_key as prepared_document,p.permissions as prepared_permissions from '+tbl('accounts')+' a join med_security.portal_password_accounts p using(workspace_id,client_id) where a.workspace_id=$1',[office])).rows
+    return eligibleNoticeDirectory(rows(snapshot.payload?.med_clientes),accounts,normalizePortalDocument)
+  }
+  async function noticeRows(db){
+    const result=(await db.query('select id,client_id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and kind='notices' limit 5001",[office])).rows
+    if(result.length>5000)throw bad('Limite de histórico atingido. Consulte o suporte.')
+    return result
+  }
+  function noticeAdmin(bearer,body){
+    return transact(async db=>{
+      const owner=await assertOwner(db,bearer)
+      await lock(db,'notice-center-v1')
+      const today=noticeDay(),op=body.operation
+      if(op==='notice-list')return {clients:await noticeDirectory(db),notices:summarizeNotices(await noticeRows(db),today)}
+      if(op==='notice-create'){
+        const value=normalizeNotice(body.notice,today),ids=Array.isArray(body.recipients)?[...new Set(body.recipients)]:[]
+        if(!value||!isUuid(body.group)||!ids.length||ids.length>250||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw bad('Revise o comunicado e selecione até 250 destinatários.')
+        const source=NOTICE_PREFIX+body.group
+        for(const id of ids.sort())await lock(db,id)
+        const existing=await noticeRows(db)
+        if(existing.some(r=>r.source_id===source))throw bad('Comunicado já registrado. Atualize a lista.')
+        if(existing.length+ids.length>5000||ids.some(id=>existing.filter(r=>r.client_id===id).length>=200))throw bad('Limite de comunicados atingido.')
+        const allowed=new Set((await noticeDirectory(db)).map(c=>c.id))
+        if(ids.some(id=>!allowed.has(id)))throw bad('Os destinatários mudaram. Atualize a seleção.')
+        for(const id of ids){
+          await db.query('insert into '+tbl('publications')+"(workspace_id,client_id,kind,source_id,title,body) values($1,$2,'notices',$3,$4,$5)",[office,id,source,value.title,JSON.stringify(value.meta)])
+          await audit(db,id,owner.id,'notice-create')
+        }
+        return {recipients:ids.length}
+      }
+      if(!['notice-publish','notice-archive'].includes(op)||!groupKey(body.id))throw bad()
+      const group=(await noticeRows(db)).filter(r=>r.source_id===body.id)
+      if(!group.length)throw denied()
+      for(const id of [...new Set(group.map(r=>r.client_id))].sort())await lock(db,id)
+      const current=(await db.query('select id,client_id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and kind='notices' and source_id=$2",[office,body.id])).rows
+      for(const r of current){
+        const m=noticeMeta(r);if(!m||op==='notice-publish'&&(m.state!=='draft'||m.end&&m.end<today)||op==='notice-archive'&&m.state==='archived')throw bad('Situação do comunicado não permite esta operação.')
+      }
+      for(const r of current){
+        const m=noticeMeta(r);m.state=op==='notice-publish'?'published':'archived'
+        await db.query('update '+tbl('publications')+" set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,r.client_id,r.id,JSON.stringify(m)])
+        await audit(db,r.client_id,owner.id,op)
+      }
+      return {recipients:current.length}
+    })
+  }
   function admin(bearer,id,body) {
     if (!id || id.length>200) throw bad()
     return transact(async db => {
@@ -183,10 +236,21 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           sourceId = crypto.randomUUID()
         } else if (!owned) throw denied()
         if (!title) throw bad('Informe o título da publicação.')
+        let publicationBody=text(body.body,1500)
+        if(kind==='notices'&&publicationBody){
+          if(current.permissions?.notices!==true)throw denied()
+          const count=(await db.query('select count(*)::int as count from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind='notices'",[office,id])).rows[0].count
+          if(count>=200)throw bad('Limite de comunicados atingido.')
+          const value=normalizeNotice({title,message:publicationBody,department:'Geral',action:'',state:'published'},noticeDay())
+          if(!value)throw bad('Informe uma mensagem válida.')
+          sourceId=NOTICE_PREFIX+sourceId;publicationBody=JSON.stringify(value.meta)
+        }
         await db.query('insert into '+tbl('publications')+`(workspace_id,client_id,kind,source_id,title,body)
           values($1,$2,$3,$4,$5,$6) on conflict(workspace_id,client_id,kind,source_id) do update set title=excluded.title,body=excluded.body`,
-          [office,id,kind,sourceId,title,text(body.body,1500)])
+          [office,id,kind,sourceId,title,publicationBody])
       } else if (op==='unpublish' && isUuid(body.id)) {
+        const pub=await first(db,'select id,kind,source_id,title,body from '+tbl('publications')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id])
+        if(pub?.kind==='notices'&&groupKey(pub.source_id))throw bad('Gerencie este comunicado pela Central de Comunicados.')
         await db.query('delete from '+tbl('publications')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id])
       } else if (op==='request-status' && isUuid(body.id) && ['Pendente','Em andamento','Concluída','Cancelada'].includes(body.status)) {
         await db.query('update '+tbl('requests')+' set status=$4 where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id,body.status])
@@ -219,8 +283,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       return {source:name}
     })
   }
-  const listPublications = (db,id) => db.query('select id,kind,source_id,title,body from '+tbl('publications')+
-    ' where workspace_id=$1 and client_id=$2 order by title,id limit 250',[office,id]).then(r=>r.rows)
+  const listPublications = (db,id) => db.query('(select id,kind,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind<>'notices' order by title,id limit 250) union all (select id,kind,source_id,title,body from "+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind='notices' order by title,id limit 200)",[office,id]).then(r=>r.rows)
   const listRequests = (db,id) => db.query('select id,category,title,body,status,created_at from '+tbl('requests')+
     ' where workspace_id=$1 and client_id=$2 order by created_at desc,id limit 100',[office,id]).then(r=>r.rows)
 
@@ -311,6 +374,14 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
         return project(current,data,publications,requests)
       }
+      if(operation==='notice-read'){
+        if(current.permissions.notices!==true||!isUuid(body.id))throw denied()
+        const pub=await first(db,'select id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,id,body.id])
+        const m=pub&&noticeMeta(pub)
+        if(!m||m.legacy||noticeStatus(m,noticeDay())!=='published')throw denied()
+        if(!m.readAt){m.readAt=new Date().toISOString();await db.query('update '+tbl('publications')+" set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,id,body.id,JSON.stringify(m)])}
+        return {readAt:m.readAt}
+      }
       if (operation==='finance-document') {
         const pdf=financePortalDocument(current,data,body,new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem'}).format(new Date()))
         if(!pdf)throw denied()
@@ -345,5 +416,5 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     })
   }
 
-  return {admin,uploadDocument,authenticate,client,logout,owner:bearer=>transact(db=>assertOwner(db,bearer)).then(user=>({id:user.id})),close:()=>pool.end()}
+  return {admin,noticeAdmin,uploadDocument,authenticate,client,logout,owner:bearer=>transact(db=>assertOwner(db,bearer)).then(user=>({id:user.id})),close:()=>pool.end()}
 }
