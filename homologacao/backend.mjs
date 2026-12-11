@@ -95,7 +95,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
   }
   async function workspaceData(db,id) {
     const snapshot=await workspaceSnapshot(db)
-    const clients = rows(snapshot?.payload.med_clientes)
+    const clients = rows(snapshot?.payload?.med_clientes)
     const matches = clients.filter(c => String(c?.id) === id)
     const client = matches.length===1 ? matches[0] : null
     const docFor = c => normalizePortalDocument(c?.documento ?? c?.cnpj ?? c?.cpf)
@@ -206,6 +206,8 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       }
       if (!data) throw bad('Cliente inativo, documento ausente ou duplicado.')
       if (op==='issue' || op==='recover') {
+        // A reused MED identifier must not inherit old publications, sessions or auth identity.
+        if(current&&current.document_key!==data.document)throw new PortalError(409,'O documento deste vínculo foi alterado. Revise o cadastro com o escritório; não reutilize o acesso anterior.')
         if (op==='issue' && current?.state==='active') throw bad('Use a recuperação do acesso ativo.')
         if (op==='recover' && current?.state!=='active') throw bad('Este vínculo precisa de um novo primeiro acesso.')
         const flags = permissionsFor(body.permissions)
@@ -242,8 +244,9 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         } else if (!owned) throw denied()
         if (!title) throw bad('Informe o título da publicação.')
         let publicationBody=text(body.body,1500)
-        if(kind==='notices'&&publicationBody){
+        if(kind==='notices'){
           if(current.permissions?.notices!==true)throw denied()
+          if(!publicationBody)throw bad('Informe uma mensagem válida.')
           const count=(await db.query('select count(*)::int as count from '+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2',[office,id])).rows[0].count
           if(count>=200)throw bad('Limite de comunicados atingido.')
           const value=normalizeNotice({title,message:publicationBody,department:'Geral',action:'',state:'published'},noticeDay())

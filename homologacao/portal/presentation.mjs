@@ -76,7 +76,7 @@ export function portalHomeSummary(account={},today=portalToday()){
  }
  if(p.agenda===true){
   const tax=nextTaxReference(account,today);if(tax)cards.push(tax)
-  cards.push({key:'obligations',label:'Obrigações',value:obligationStats(portalObligationList(account)).open,kind:'count',detail:'Em acompanhamento'})
+  cards.push({key:'obligations',label:'Obrigações',value:obligationStats(portalObligationList(account,{},today)).open,kind:'count',detail:'Em acompanhamento'})
  }
  if(p.services===true)cards.push({key:'services',label:'Serviços e processos',value:rows(account.services).filter(s=>!['Concluído','Cancelado'].includes(s.status)).length,kind:'count',detail:'Em andamento'})
  return cards

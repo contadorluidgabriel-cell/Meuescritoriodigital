@@ -753,6 +753,34 @@ await check('V16.5.8 finance payment month, list limits and partner payment safe
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'finance history overflow '+width)}
  }finally{await page.close()}
 })
+await check('V16.6.0 delayed finance download is discarded after logout and offline clears private data',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block',acceptDownloads:true})
+ let resolveDownload,started=false,downloads=0,loggedOut=false
+ const overview={client:{name:'Cliente auditoria sintético',type:'PJ'},permissions:{finance:true},finance:[{id:'test-charge',description:'Cobrança sintética',status:'Pendente',balance:100,total:100,due:'2026-12-20',invoiceAvailable:true,payments:[]}],notices:[],agenda:[],documents:[],services:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ page.on('download',()=>downloads++)
+ await page.route('**/api/portal/overview',r=>loggedOut?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:overview}))
+ await page.route('**/api/portal/logout',r=>{loggedOut=true;return r.fulfill({json:{}})})
+ await page.route('**/api/portal/finance-document',async r=>{started=true;await new Promise(resolve=>resolveDownload=resolve);await r.fulfill({contentType:'application/pdf',body:'%PDF-1.4 sintético'})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  await page.getByRole('button',{name:'Baixar fatura',exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('.finance-actions button')?.disabled===true)
+  for(let i=0;!started&&i<50;i++)await new Promise(r=>setTimeout(r,20))
+  assert(started,'download request missing')
+  await page.getByRole('button',{name:'Sair',exact:true}).click()
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  resolveDownload();await page.waitForTimeout(250)
+  assert(downloads===0,'private PDF downloaded after logout')
+  assert(await page.getByText('Cobrança sintética',{exact:true}).count()===0,'stale private DOM')
+  loggedOut=false;await page.reload();await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(await page.getByText('Cliente auditoria sintético',{exact:true}).count()===0,'offline retained private DOM')
+ }finally{resolveDownload?.();await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

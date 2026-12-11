@@ -9,10 +9,10 @@ const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem da
 let account=null
 let selected=null
 let moreOpen=false
-let refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
+let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
 const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
 const monotonicNow=()=>performance.now()
-function invalidateOverview(){++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
+function invalidateOverview(){++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25
@@ -88,14 +88,17 @@ function signIn(mode='login',activationCode='') {
     form.append(submit)
     form.addEventListener('submit',async event=>{
       event.preventDefault()
+      if(submit.disabled||!root.contains(form))return
       const values=Object.fromEntries(new FormData(form))
       if(mode==='activate' && values.password!==values.confirm){say('As senhas precisam ser iguais.');return}
       delete values.confirm
+      const generation=sessionGeneration
       submit.disabled=true
+      for(const control of form.querySelectorAll('nav button'))control.disabled=true
       say()
-      try {await api(mode,values);form.reset();await refresh(true)}
-      catch(error){say(error.message)}
-      finally{submit.disabled=false}
+      try {await api(mode,values);if(generation!==sessionGeneration||!root.contains(form))return;form.reset();await refresh(true)}
+      catch(error){if(generation===sessionGeneration)say(error.message)}
+      finally{submit.disabled=false;for(const control of form.querySelectorAll('nav button'))control.disabled=false}
     })
   }
   const nav=node('nav')
@@ -113,14 +116,18 @@ function article(title,...lines) {
 }
 async function download(id,control,type) {
   control.disabled=true
+  const generation=sessionGeneration,signature=accountSignature
   try {
-    const url=URL.createObjectURL(await api(type?'finance-document':'document',type?{id,type}:{id}))
+    const blob=await api(type?'finance-document':'document',type?{id,type}:{id})
+    if(generation!==sessionGeneration||loggingOut||!account||signature!==accountSignature||authorizationExpired())return
+    const url=URL.createObjectURL(blob)
     const link=node('a',null,{href:url,download:type==='receipt'?'recibo.pdf':type==='invoice'?'fatura.pdf':'documento.pdf'})
     link.click()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
   } catch(error) {
-    say(error.message)
+    if(generation!==sessionGeneration)return
     if(error.status===401)signIn()
+    say(error.message)
   } finally {control.disabled=false}
 }
 function requestForm() {
@@ -560,9 +567,9 @@ function renderNotices(panel){
    if(item.readAt)card.append(node('small','Leitura confirmada',{className:'portal-muted'}))
    else{
     const control=button('Marcar como lido',async()=>{
-     control.disabled=true;const before=account
-     try{const result=await api('notice-read',{id:item.id});if(account===before&&result.readAt){item.readAt=result.readAt;render()}else if(account)void refresh()}
-     catch(e){if(e.status===401)signIn();say(e.message)}finally{control.disabled=false}
+     control.disabled=true;const before=account,generation=sessionGeneration
+     try{const result=await api('notice-read',{id:item.id});if(generation!==sessionGeneration||loggingOut||!account)return;if(account===before&&result.readAt){item.readAt=result.readAt;accountSignature=JSON.stringify(account);render()}else void refresh()}
+     catch(e){if(generation!==sessionGeneration)return;if(e.status===401)signIn();say(e.message)}finally{control.disabled=false}
     });card.append(control)
    }
   }
@@ -679,7 +686,9 @@ function resumeSession(){
   if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
   if(renderedDay!==portalToday()||monotonicNow()-authorizedAt>=AUTH_FRESH_MS)void refresh()
 }
-window.addEventListener('pageshow',event=>{if(event.persisted){invalidateOverview();account=null;root.replaceChildren();void refresh()}})
+window.addEventListener('pagehide',event=>{if(event.persisted){invalidateOverview();account=null;root.replaceChildren();logout.hidden=true}})
+window.addEventListener('pageshow',event=>{if(event.persisted){signIn();void refresh()}})
+window.addEventListener('offline',()=>{if(account){signIn();say('Sem conexão. Reconecte-se e abra o Portal novamente.')}})
 window.addEventListener('focus',resumeSession)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&account){if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}else void refresh()}})
 setInterval(resumeSession,5000)

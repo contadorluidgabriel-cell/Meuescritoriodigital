@@ -28,7 +28,7 @@ export function project(account, data, publications, requests) {
   const sources = eligibleSources(payload, clientId)
   const financial = financePortalData(account,data,day())
   const {finance}=financial
-  const active = kind => publications.filter(p => p.kind === kind)
+  const active = kind => rows(publications).filter(p => p&&p.kind===kind&&(p.client_id==null||String(p.client_id)===String(clientId)))
   const services = permissions.services ? active('services').flatMap(p => {
     const matches=sources.services.filter(s => String(s.id) === p.source_id)
     const item=matches.length===1?servicePortalItem(matches[0],p):null
