@@ -7,6 +7,7 @@ export const groupKey=value=>typeof value==='string'&&value.startsWith(NOTICE_PR
 const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):''
 export const noticeDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem'}).format(new Date())
 export function normalizeNotice(value={},today=noticeDay()){
+ if(!value||typeof value!=='object'||Array.isArray(value))return null
  const title=clean(value.title,120),message=clean(value.message,1500),start=value.start||today,end=value.end||''
  if(!title||!message||!validProcessDate(start)||end&&(!validProcessDate(end)||end<start)||!noticeDepartments.includes(value.department)||!noticeActions.includes(value.action)||!['draft','published'].includes(value.state))return null
  return {title,meta:{message,department:value.department,action:value.action,start,end,important:value.important===true,pinned:value.pinned===true,state:value.state,readAt:''}}

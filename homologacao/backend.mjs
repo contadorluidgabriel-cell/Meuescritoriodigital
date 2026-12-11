@@ -164,6 +164,10 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       for(const r of current){
         const m=noticeMeta(r);if(!m||op==='notice-publish'&&(m.state!=='draft'||m.end&&m.end<today)||op==='notice-archive'&&m.state==='archived')throw bad('Situação do comunicado não permite esta operação.')
       }
+      if(op==='notice-publish'){
+        const allowed=new Set((await noticeDirectory(db)).map(c=>c.id))
+        if(current.some(r=>!allowed.has(r.client_id)))throw bad('Os destinatários mudaram. Reutilize o rascunho com uma nova seleção.')
+      }
       for(const r of current){
         const m=noticeMeta(r);m.state=op==='notice-publish'?'published':'archived'
         await db.query('update '+tbl('publications')+" set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,r.client_id,r.id,JSON.stringify(m)])

@@ -97,3 +97,16 @@ test('PDF financeiro exige POST, origem e sessão; resposta privada',async t=>{
  assert.equal((await call('finance-document',body)).status,403)
  const r=await call('finance-document',body,{cookie:'__Host-med_portal=sessao-ficticia'});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/pdf');assert.equal(r.headers.get('cache-control'),'no-store');assert.match(await r.text(),/^%PDF/)
 })
+
+test('notice center uses owner bearer, read confirmation uses client session, both require allowed origin',async t=>{
+ const calls=[]
+ const backend={noticeAdmin:async(b,body)=>{calls.push(['owner',b,body.operation]);if(b!=='owner.token.valid')throw new PortalError(403,'Negado');return {clients:[],notices:[]}},client:async(s,op,body)=>{calls.push(['client',s,op,body.id]);if(s!=='synthetic-session')throw new PortalError(401,'Credenciais');return {readAt:'2026-12-11T15:00:00.000Z'}}}
+ const req=await serverTest(t,backend)
+ assert.equal((await req('admin',{operation:'notice-list'},{from:medOrigin,token:'owner.token.valid'})).status,200)
+ assert.equal((await req('admin',{operation:'notice-list'},{from:portalOrigin,token:'owner.token.valid'})).status,403)
+ assert.equal((await req('admin',{operation:'notice-list'},{from:medOrigin})).status,403)
+ assert.equal((await req('notice-read',{id:'test'},{from:medOrigin,cookie:'__Host-med_portal=synthetic-session'})).status,403)
+ assert.equal((await req('notice-read',{id:'test'})).status,401)
+ const r=await req('notice-read',{id:'test'},{cookie:'__Host-med_portal=synthetic-session'});assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal((await r.json()).readAt,'2026-12-11T15:00:00.000Z')
+ assert.equal(calls.filter(x=>x[0]==='owner').length,2)
+})

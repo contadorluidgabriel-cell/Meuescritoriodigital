@@ -694,6 +694,25 @@ await check('V16.5.6 obligations filters, annual competence, agenda link and pri
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await page.close()}
 })
+await check('V16.5.7 notice home, read confirmation, permitted action and mobile',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let reads=0,requests=0;const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const overview={client:{name:'Cliente comunicados sintético',type:'PJ'},permissions:{notices:true,documents:true},finance:[],services:[],documents:[],agenda:[],reminders:[],obligations:[],notices:[{id:'notice-a',title:'Envio de documentos',body:'Mensagem pública',department:'Contábil',important:true,pinned:true,date:'2026-12-11',action:'documents',canConfirm:true,readAt:''},{id:'notice-b',title:'Aviso anterior',body:'Mensagem antiga',canConfirm:false}]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>{requests++;return route.fulfill({json:overview})})
+ await page.route('**/api/portal/notice-read',route=>{reads++;const body=route.request().postDataJSON();assert(body.id==='notice-a','wrong notice read');overview.notices[0].readAt='2026-12-11T15:00:00.000Z';return route.fulfill({json:{readAt:overview.notices[0].readAt}})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente comunicados sintético'}).waitFor()
+  await page.locator('.company-notice-link').click();await page.getByRole('heading',{name:'Envio de documentos',exact:true}).waitFor()
+  assert(await page.locator('.portal-notice-card').count()===2,'notice list')
+  await page.getByRole('button',{name:'Marcar como lido',exact:true}).click();await page.getByText('Leitura confirmada',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Lidos',exact:true}).click();assert(await page.locator('.portal-notice-card').count()===1,'read filter')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notices overflow '+width)}
+  await page.getByRole('button',{name:'Abrir Documentos',exact:true}).click();await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  assert(reads===1&&requests===1,'notice actions should not repeat overview')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
