@@ -6,7 +6,7 @@ export function applyClientCommunicationV1664(root){
   s="import {ClientCommunicationProvider} from './components/ClientCommunication.jsx'\n"+s
   s=replace(s,'  return <>\n    {inviteSetupOpen','  return <ClientCommunicationProvider access={access} clients={office.clients||[]}>\n    {inviteSetupOpen')
   const end=s.lastIndexOf('  </>\n}');if(end<0)throw Error('provider close missing')
-  return s.slice(0,end)+'  </ClientCommunicationProvider>\n}'+s.slice(end+6)
+  return s.slice(0,end)+'  </ClientCommunicationProvider>\n}'+s.slice(end+'  </>\n}'.length)
  })
  change('components/TasksReactBase.jsx',s=>{
   s="import {ClientContactActions,useClientCommunication} from './ClientCommunication.jsx'\nimport {communicationClient} from '../lib/clientCommunication.js'\n"+s

@@ -901,6 +901,34 @@ await check('V16.6.3 help, safe contact links, scoped FAQ and mobile layout',asy
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await context.close()}
 })
+await check('V16.6.4 notification center, profile and scoped deadlines',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const page=await context.newPage();let denied=false,requests=0,errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Empresa avisos sintética',type:'PJ',regime:'MEI'},permissions:{finance:true,agenda:true,notices:true,services:true},finance:[{id:'f',description:'Honorários teste',balance:250,total:250,status:'Pendente',officeReceiver:true,due:'2026-12-17',payments:[]}],agenda:[],notices:[{id:'n',title:'Documento disponível',body:'Confira a pasta fiscal.',canConfirm:true,date:'2026-12-16'}],services:[{id:'s',title:'Serviço pendente',status:'Aguardando cliente',steps:[]}],documents:[],obligations:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return denied?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:data})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa avisos sintética'}).waitFor()
+  const bell=page.locator('#notifications-toggle'),profile=page.locator('#account-toggle')
+  assert(await bell.getAttribute('aria-label')==='Notificações: 4 avisos atuais','attention count')
+  await bell.click();await page.getByRole('heading',{name:'Notificações',exact:true}).waitFor()
+  assert(await page.locator('.portal-attention-item').count()===4,'alert count')
+  assert(await page.getByText('Calendário geral: vencimento em 5 dias. Confirme a guia; pagamento não informado.',{exact:true}).isVisible(),'tax reference not qualified')
+  for(const mode of ['light','dark']){await page.emulateMedia({colorScheme:mode});for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'attention overflow '+width+' '+mode)}}
+  await page.getByRole('button',{name:'Abrir Agenda',exact:true}).click();await page.getByRole('heading',{name:'Agenda',exact:true}).waitFor()
+  await profile.click();await page.getByRole('heading',{name:'Minha conta',exact:true}).waitFor()
+  await page.getByLabel('Tema do Portal').selectOption('dark');assert(await page.locator('html').getAttribute('data-theme')==='dark','account theme')
+  assert(requests===1,'local utilities caused overview requests')
+  data.permissions={};await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(()=>document.querySelector('#notifications-toggle').getAttribute('aria-label')==='Notificações')
+  await bell.click();assert(await page.getByText('Nenhum aviso atual.',{exact:true}).isVisible(),'revoked alert remains')
+  denied=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(!(await bell.isVisible())&&!(await profile.isVisible()),'private controls visible after denial')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
