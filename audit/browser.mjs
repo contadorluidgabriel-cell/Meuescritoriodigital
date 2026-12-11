@@ -465,7 +465,7 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,id:'f1',invoiceAvailable:true,payments:[{date:'2026-12-03',value:130}]},
   {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]},
   {description:'Cobrança janeiro',competence:'2026-12',due:'2027-01-15',total:250,cash:0,balance:250,status:'Pendente',overdue:false,id:'f3',invoiceAvailable:true,payments:[]}
- ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',driveDepartments:[{key:'societario',label:'Societário',description:'Cadastro e certidões',url:'https://drive.google.com/drive/folders/pasta-sintetica-soc'},{key:'fiscal',label:'Fiscal',description:'Guias',url:'https://drive.google.com/drive/folders/pasta-sintetica-fiscal'},{key:'contabil',label:'Contábil',url:'https://example.invalid/pasta'}],agenda:[],notices:[],requests:[],reminders:[]}
+ ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',driveDepartments:[{key:'contabil',label:'Contábil',description:'Balanços',url:'https://drive.google.com/drive/folders/pasta-sintetica-ctb'},{key:'fiscal',label:'Fiscal',description:'Guias',url:'https://drive.google.com/drive/folders/pasta-sintetica-fiscal'},{key:'pessoal',label:'Departamento Pessoal',description:'Folha',url:'https://drive.google.com/drive/folders/pasta-sintetica-dp'},{key:'societario',label:'Societário',description:'Cadastro e certidões',url:'https://drive.google.com/drive/folders/pasta-sintetica-soc'},{key:'administrativo',label:'Administrativo',description:'Contratos',url:'https://example.invalid/pasta'}],agenda:[],notices:[],requests:[],reminders:[]}
  await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
  try{
   await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
@@ -515,7 +515,8 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   await page.getByRole('button',{name:'Documentos',exact:true}).click()
   await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).waitFor()
   assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).getAttribute('rel')==='noopener noreferrer','unsafe external navigation')
-  assert(await page.locator('.portal-department-card').count()===2,'department links missing or unsafe')
+  assert(await page.locator('.portal-department-card').count()===4,'department links missing or unsafe')
+  assert(JSON.stringify(await page.locator('.portal-department-card strong').allTextContents())===JSON.stringify(['Contábil','Fiscal','Departamento Pessoal','Societário']),'portal department order wrong')
   assert(await page.getByRole('link',{name:'Abrir pasta Societário',exact:true}).getAttribute('href')==='https://drive.google.com/drive/folders/pasta-sintetica-soc','wrong department link')
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'department overflow '+width)}
   await page.setViewportSize({width:320,height:844})
@@ -552,6 +553,7 @@ await check('MED V16.5.3 department folder editor saves, validates, clears and r
  try{
   await page.goto('http://127.0.0.1:4179/audit.html')
   await page.getByRole('button',{name:'drive-folders',exact:true}).click()
+  assert(JSON.stringify(await page.locator('.med-drive-grid input').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))))===JSON.stringify(['Pasta Contábil','Pasta Fiscal','Pasta Departamento Pessoal','Pasta Societário','Pasta Administrativo']),'MED department order wrong')
   const fiscal=page.getByLabel('Pasta Fiscal',{exact:true})
   const soc=page.getByLabel('Pasta Societário',{exact:true})
   const save=page.getByRole('button',{name:'Salvar links das pastas'})
@@ -559,7 +561,7 @@ await check('MED V16.5.3 department folder editor saves, validates, clears and r
   await fiscal.fill('https://example.invalid/pasta');await save.click()
   await page.getByText('Fiscal: informe um link de pasta do Google Drive.',{exact:true}).waitFor()
   await fiscal.fill(url+'?usp=sharing');await soc.fill(url);await save.click()
-  await page.getByText('Fiscal: esta pasta já está vinculada a outro campo deste cliente.',{exact:true}).waitFor()
+  await page.getByText('Societário: esta pasta já está vinculada a outro campo deste cliente.',{exact:true}).waitFor()
   await soc.fill('');await save.click()
   await page.getByText('Links registrados no MED. Aguarde a indicação de sincronização da nuvem.',{exact:true}).waitFor()
   assert(await fiscal.inputValue()===url,'canonical value not stored')

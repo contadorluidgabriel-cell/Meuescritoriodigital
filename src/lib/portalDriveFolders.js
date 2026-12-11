@@ -1,9 +1,9 @@
 // Stored with the existing client snapshot; never creates or shares a Drive folder.
 export const driveDepartments=Object.freeze([
- {key:'societario',label:'Societário',description:'Cadastro, contratos e certidões'},
+ {key:'contabil',label:'Contábil',description:'Balanços e demonstrações'},
  {key:'fiscal',label:'Fiscal',description:'Guias, declarações e apurações'},
  {key:'pessoal',label:'Departamento Pessoal',description:'Folha e documentos trabalhistas'},
- {key:'contabil',label:'Contábil',description:'Balanços e demonstrações'},
+ {key:'societario',label:'Societário',description:'Cadastro, contratos e certidões'},
  {key:'administrativo',label:'Administrativo',description:'Contratos de serviços e documentos complementares'}
 ])
 export function driveFolderId(value){
