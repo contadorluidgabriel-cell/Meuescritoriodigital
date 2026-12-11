@@ -23,6 +23,7 @@ function button(label,action) {
 }
 function field(label,input) {
   const el=node('label',null,{className:'field'})
+  input.setAttribute('aria-label',label)
   el.append(node('span',label),input)
   return el
 }

@@ -456,6 +456,7 @@ await check('dashboard render failure does not remove expedition history or navi
 await dashboardPage.close()
 await check('V16 client portal presentation: authorized synthetic overview at four widths',async()=>{
  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ page.setDefaultTimeout(8000)
  const errors=[],external=[]
  page.on('pageerror',e=>errors.push(e.message))
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})

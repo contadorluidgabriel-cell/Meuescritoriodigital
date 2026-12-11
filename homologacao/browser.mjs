@@ -79,7 +79,7 @@ try {
   const external=[]
   portal.on('request',req=>{if(!sameOrigin(req))external.push(new URL(req.url()).origin)})
   await activate(claim,password)
-  await portal.getByText(/Saldo.*670,00/).waitFor(wait({}))
+  await portal.locator('.portal-panel article').getByText(/Saldo.*670,00/).waitFor(wait({}))
   for(const width of [320,390,768,1440]){
     await portal.setViewportSize({width,height:844})
     assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))

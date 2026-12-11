@@ -44,6 +44,12 @@ jobs:
         if: ${{ hashFiles('homologacao/portal/presentation.test.mjs') != '' }}
         run: node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs
 
+      - name: Portal V16 release package verification
+        if: ${{ hashFiles('homologacao/release/package.test.mjs') != '' }}
+        run: |
+          npm ci --prefix homologacao --no-audit --no-fund
+          node --test homologacao/release/package.test.mjs
+
       - name: Verify legacy bundle
         run: |
           test -s dist/legacy-v10-7.html
