@@ -1,5 +1,7 @@
 import {chromium} from '/tmp/med-audit/node_modules/playwright/index.mjs'
 import {mkdir} from 'node:fs/promises'
+import {readFileSync} from 'node:fs'
+import {createServer} from 'node:http'
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']})
 await mkdir('audit-screenshots',{recursive:true})
 const failures=[],results=[]
@@ -782,20 +784,29 @@ await check('V16.6.0 delayed finance download is discarded after logout and offl
  }finally{resolveDownload?.();await page.close()}
 })
 await check('V16.6.0 PWA registers worker and offline navigation renders no customer data',async()=>{
+ const files={'/':['homologacao/portal/index.html','text/html'],'/sw.js':['homologacao/portal/sw.js','application/javascript'],'/portal/sw.js':['portal/sw.js','application/javascript'],'/homologacao.js':['homologacao/portal/homologacao.js','application/javascript'],'/presentation.mjs':['homologacao/portal/presentation.mjs','application/javascript'],'/homologacao.css':['homologacao/portal/homologacao.css','text/css'],'/portal/auth-preview.css':['portal/auth-preview.css','text/css'],'/manifest.webmanifest':['homologacao/portal/manifest.webmanifest','application/manifest+json'],'/portal/icon-192.png':['portal/icon-192.png','image/png'],'/portal/icon-512.png':['portal/icon-512.png','image/png']}
+ const server=createServer((req,res)=>{
+  const path=req.url.split('?')[0]
+  if(path==='/offline-test'){req.socket.destroy();return}
+  res.setHeader('Cache-Control','no-store')
+  if(path==='/api/portal/overview'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({client:{name:'Cliente PWA sintético',type:'PJ'},permissions:{},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[]}));return}
+  if(!files[path]){res.writeHead(404);res.end();return}
+  const [file,type]=files[path];res.setHeader('Content-Type',type);res.end(readFileSync(file))
+ })
+ await new Promise(r=>server.listen(0,'127.0.0.1',r))
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'})
- const page=await context.newPage()
  try{
-  await page.route('**/api/portal/overview',r=>r.fulfill({json:{client:{name:'Cliente PWA sintético',type:'PJ'},permissions:{},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[]}}))
-  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente PWA sintético'}).waitFor()
+  const page=await context.newPage(),origin='http://127.0.0.1:'+server.address().port
+  await page.goto(origin+'/');await page.getByRole('heading',{name:'Cliente PWA sintético'}).waitFor()
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000})
   const manifest=await page.evaluate(async()=>await (await fetch('./manifest.webmanifest')).json())
   assert(manifest.display==='standalone'&&manifest.icons.some(i=>i.sizes==='192x192')&&manifest.icons.some(i=>i.sizes==='512x512'),'install manifest incomplete')
   assert(await page.evaluate(async()=>!(await caches.keys()).length),'unexpected private cache')
-  await context.setOffline(true)
-  await page.reload({waitUntil:'domcontentloaded'})
-  await page.getByRole('heading',{name:'Sem conexão',exact:true}).waitFor()
+  const result=await page.goto(origin+'/offline-test',{waitUntil:'domcontentloaded'})
+  assert(result.status()===503,'worker did not deliver fallback')
+  await page.getByRole('heading',{name:'Sem conexão',exact:true}).waitFor({timeout:10000})
   assert(await page.getByText('Cliente PWA sintético',{exact:true}).count()===0,'offline page leaked name')
- }finally{await context.close()}
+ }finally{await context.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
 })
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
