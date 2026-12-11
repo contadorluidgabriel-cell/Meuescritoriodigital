@@ -130,7 +130,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     return eligibleNoticeDirectory(rows(snapshot.payload?.med_clientes),accounts,normalizePortalDocument)
   }
   async function noticeRows(db){
-    const result=(await db.query('select id,client_id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and kind='notices' limit 5001",[office])).rows
+    const result=(await db.query('select id,client_id,source_id,title,body,null::text as document_key from '+tbl('publications')+" where workspace_id=$1 and kind='notices' union all select id,client_id,source_id,title,body,document_key from "+tbl('notice_deliveries')+' where workspace_id=$1 limit 5001',[office])).rows
     if(result.length>5000)throw bad('Limite de histórico atingido. Consulte o suporte.')
     return result
   }
@@ -139,7 +139,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       const owner=await assertOwner(db,bearer)
       await lock(db,'notice-center-v1')
       const today=noticeDay(),op=body.operation
-      if(op==='notice-list')return {clients:await noticeDirectory(db),notices:summarizeNotices(await noticeRows(db),today)}
+      if(op==='notice-list')return {clients:(await noticeDirectory(db)).map(({document,...c})=>c),notices:summarizeNotices(await noticeRows(db),today)}
       if(op==='notice-create'){
         const value=normalizeNotice(body.notice,today),ids=Array.isArray(body.recipients)?[...new Set(body.recipients)]:[]
         if(!value||!isUuid(body.group)||!ids.length||ids.length>250||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw bad('Revise o comunicado e selecione até 250 destinatários.')
@@ -148,11 +148,11 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         const existing=await noticeRows(db)
         if(existing.some(r=>r.source_id===source))throw bad('Comunicado já registrado. Atualize a lista.')
         if(existing.length+ids.length>5000||ids.some(id=>existing.filter(r=>r.client_id===id).length>=200))throw bad('Limite de comunicados atingido.')
-        const allowed=new Set((await noticeDirectory(db)).map(c=>c.id))
+        const allowed=new Map((await noticeDirectory(db)).map(c=>[c.id,c.document]))
         if(ids.some(id=>!allowed.has(id)))throw bad('Os destinatários mudaram. Atualize a seleção.')
         for(const id of ids){
-          await db.query('insert into '+tbl('publications')+"(workspace_id,client_id,kind,source_id,title,body) values($1,$2,'notices',$3,$4,$5)",[office,id,source,value.title,JSON.stringify(value.meta)])
-          await audit(db,id,owner.id,'notice-create')
+          await db.query('insert into '+tbl('notice_deliveries')+'(workspace_id,client_id,document_key,source_id,title,body) values($1,$2,$3,$4,$5,$6)',[office,id,allowed.get(id),source,value.title,JSON.stringify(value.meta)])
+          if(value.meta.state==='published')await audit(db,id,owner.id,'publish')
         }
         return {recipients:ids.length}
       }
@@ -160,18 +160,19 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       const group=(await noticeRows(db)).filter(r=>r.source_id===body.id)
       if(!group.length)throw denied()
       for(const id of [...new Set(group.map(r=>r.client_id))].sort())await lock(db,id)
-      const current=(await db.query('select id,client_id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and kind='notices' and source_id=$2",[office,body.id])).rows
+      const current=(await db.query('select id,client_id,document_key,source_id,title,body from '+tbl('notice_deliveries')+' where workspace_id=$1 and source_id=$2',[office,body.id])).rows
+      if(!current.length)throw denied()
       for(const r of current){
         const m=noticeMeta(r);if(!m||op==='notice-publish'&&(m.state!=='draft'||m.end&&m.end<today)||op==='notice-archive'&&m.state==='archived')throw bad('Situação do comunicado não permite esta operação.')
       }
       if(op==='notice-publish'){
-        const allowed=new Set((await noticeDirectory(db)).map(c=>c.id))
-        if(current.some(r=>!allowed.has(r.client_id)))throw bad('Os destinatários mudaram. Reutilize o rascunho com uma nova seleção.')
+        const allowed=new Map((await noticeDirectory(db)).map(c=>[c.id,c.document]))
+        if(current.some(r=>allowed.get(r.client_id)!==r.document_key))throw bad('Os destinatários mudaram. Reutilize o rascunho com uma nova seleção.')
       }
       for(const r of current){
         const m=noticeMeta(r);m.state=op==='notice-publish'?'published':'archived'
-        await db.query('update '+tbl('publications')+" set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,r.client_id,r.id,JSON.stringify(m)])
-        await audit(db,r.client_id,owner.id,op)
+        await db.query('update '+tbl('notice_deliveries')+' set body=$4 where workspace_id=$1 and client_id=$2 and id=$3',[office,r.client_id,r.id,JSON.stringify(m)])
+        await audit(db,r.client_id,owner.id,op==='notice-publish'?'publish':'unpublish')
       }
       return {recipients:current.length}
     })
@@ -185,7 +186,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       const data = await workspaceData(db,id)
       const op = body.operation
       if (op==='status') {
-        const publications = current ? await listPublications(db,id) : []
+        const publications = current ? [...await listPublications(db,id),...await listNoticeDeliveries(db,id,current.document_key)] : []
         const requests = current ? await listRequests(db,id) : []
         const sources = data ? eligibleSources(data.payload,id) : {services:[],agenda:[]}
         const documents = syntheticDocuments && data && /^[a-zA-Z0-9_-]{1,200}$/.test(id)
@@ -243,18 +244,20 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         let publicationBody=text(body.body,1500)
         if(kind==='notices'&&publicationBody){
           if(current.permissions?.notices!==true)throw denied()
-          const count=(await db.query('select count(*)::int as count from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind='notices'",[office,id])).rows[0].count
+          const count=(await db.query('select count(*)::int as count from '+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2',[office,id])).rows[0].count
           if(count>=200)throw bad('Limite de comunicados atingido.')
           const value=normalizeNotice({title,message:publicationBody,department:'Geral',action:'',state:'published'},noticeDay())
           if(!value)throw bad('Informe uma mensagem válida.')
           sourceId=NOTICE_PREFIX+sourceId;publicationBody=JSON.stringify(value.meta)
+          await db.query('insert into '+tbl('notice_deliveries')+'(workspace_id,client_id,document_key,source_id,title,body) values($1,$2,$3,$4,$5,$6)',[office,id,data.document,sourceId,title,publicationBody])
+          await audit(db,id,owner.id,'publish');return {}
         }
         await db.query('insert into '+tbl('publications')+`(workspace_id,client_id,kind,source_id,title,body)
           values($1,$2,$3,$4,$5,$6) on conflict(workspace_id,client_id,kind,source_id) do update set title=excluded.title,body=excluded.body`,
           [office,id,kind,sourceId,title,publicationBody])
       } else if (op==='unpublish' && isUuid(body.id)) {
         const pub=await first(db,'select id,kind,source_id,title,body from '+tbl('publications')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id])
-        if(pub?.kind==='notices'&&groupKey(pub.source_id))throw bad('Gerencie este comunicado pela Central de Comunicados.')
+        if(pub?.kind==='notices'&&groupKey(pub.source_id)||await first(db,'select id from '+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id]))throw bad('Gerencie este comunicado pela Central de Comunicados.')
         await db.query('delete from '+tbl('publications')+' where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id])
       } else if (op==='request-status' && isUuid(body.id) && ['Pendente','Em andamento','Concluída','Cancelada'].includes(body.status)) {
         await db.query('update '+tbl('requests')+' set status=$4 where workspace_id=$1 and client_id=$2 and id=$3',[office,id,body.id,body.status])
@@ -288,6 +291,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     })
   }
   const listPublications = (db,id) => db.query('(select id,kind,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind<>'notices' order by title,id limit 250) union all (select id,kind,source_id,title,body from "+tbl('publications')+" where workspace_id=$1 and client_id=$2 and kind='notices' order by title,id limit 200)",[office,id]).then(r=>r.rows)
+  const listNoticeDeliveries=(db,id,document)=>db.query("select id,'notices' as kind,source_id,title,body from "+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2 and document_key=$3 order by created_at desc,id limit 200',[office,id,document]).then(r=>r.rows)
   const listRequests = (db,id) => db.query('select id,category,title,body,status,created_at from '+tbl('requests')+
     ' where workspace_id=$1 and client_id=$2 order by created_at desc,id limit 100',[office,id]).then(r=>r.rows)
 
@@ -375,15 +379,16 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       if (operation==='overview') {
         const publications=(await listPublications(db,id)).filter(publication =>
           publication.kind!=='documents' || !publication.source_id.startsWith('drive:'))
+        if(current.permissions.notices===true)publications.push(...await listNoticeDeliveries(db,id,data.document))
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
         return project(current,data,publications,requests)
       }
       if(operation==='notice-read'){
         if(current.permissions.notices!==true||!isUuid(body.id))throw denied()
-        const pub=await first(db,'select id,source_id,title,body from '+tbl('publications')+" where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,id,body.id])
+        const pub=await first(db,'select id,source_id,title,body from '+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2 and id=$3 and document_key=$4',[office,id,body.id,data.document])
         const m=pub&&noticeMeta(pub)
         if(!m||m.legacy||noticeStatus(m,noticeDay())!=='published')throw denied()
-        if(!m.readAt){m.readAt=new Date().toISOString();await db.query('update '+tbl('publications')+" set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and kind='notices'",[office,id,body.id,JSON.stringify(m)])}
+        if(!m.readAt){m.readAt=new Date().toISOString();await db.query('update '+tbl('notice_deliveries')+' set body=$4 where workspace_id=$1 and client_id=$2 and id=$3 and document_key=$5',[office,id,body.id,JSON.stringify(m),data.document])}
         return {readAt:m.readAt}
       }
       if (operation==='finance-document') {

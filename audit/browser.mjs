@@ -713,6 +713,24 @@ await check('V16.5.7 notice home, read confirmation, permitted action and mobile
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await page.close()}
 })
+await check('MED notice center models, segmentation, draft publication and archive',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html');await page.getByRole('button',{name:'notice-center',exact:true}).click()
+  await page.getByRole('button',{name:'Abrir central',exact:true}).click()
+  await page.getByLabel('Modelo de comunicado').selectOption('0')
+  assert(await page.getByLabel('Título',{exact:true}).inputValue()==='Envio de documentos mensais','model not applied')
+  await page.getByLabel('Destinatários',{exact:true}).selectOption('MEI')
+  assert(await page.getByText('1 destinatário(s) selecionado(s)',{exact:true}).isVisible(),'regime filter')
+  await page.getByRole('button',{name:'Salvar rascunho',exact:true}).click()
+  await page.getByText('Rascunho · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Liberar rascunho',exact:true}).click()
+  await page.getByText('Publicado · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Arquivar',exact:true}).click()
+  await page.getByText('Arquivado · Contábil · 1 destinatário(s) · 0 confirmaram leitura',{exact:true}).waitFor()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'MED notice center overflow '+width)}
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

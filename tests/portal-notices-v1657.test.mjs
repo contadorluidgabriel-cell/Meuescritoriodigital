@@ -29,7 +29,7 @@ test('directory only permits unique eligible document and saved notices permissi
  const doc=v=>String(v||'').replace(/\D/g,'')
  const client={id:'a',tipo:'PJ',status:'Ativo',documento:'12345678000190',tributacao:'MEI',razao:'Cliente A'}
  const a={client_id:'a',document_key:client.documento,state:'active',permissions:{notices:true},prepared_permissions:{notices:true},prepared_status:'prepared',prepared_document:client.documento}
- assert.deepEqual(eligibleNoticeDirectory([client],[a],doc),[{id:'a',name:'Cliente A',regime:'MEI'}])
+ assert.deepEqual(eligibleNoticeDirectory([client],[a],doc),[{id:'a',document:client.documento,name:'Cliente A',regime:'MEI'}])
  for(const changed of [{state:'revoked'},{permissions:{notices:'true'}},{prepared_permissions:{}},{prepared_status:'revoked'},{prepared_document:'00000000000000'}])assert.deepEqual(eligibleNoticeDirectory([client],[{...a,...changed}],doc),[])
  assert.deepEqual(eligibleNoticeDirectory([client,{...client,id:'b'}],[a],doc),[])
  assert.deepEqual(eligibleNoticeDirectory([{...client,status:'Inativo'}],[a],doc),[])
