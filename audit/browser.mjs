@@ -887,7 +887,7 @@ await check('V16.6.3 help, safe contact links, scoped FAQ and mobile layout',asy
   assert(await page.getByRole('heading',{name:'Ajuda e Contato',exact:true}).isVisible(),'help missing')
   assert(await page.locator('.portal-contact-card[href]').count()===3,'expected confirmed channels')
   assert(await page.locator('.contact-website').getAttribute('href')===null,'unverified website link')
-  for(const link of await page.locator('.portal-contact-card[href]').all()){const href=await link.getAttribute('href');assert(!href.includes('12.345.678')&&!href.includes('Cliente'),'private info in link');if(href.startsWith('https:'))assert((await link.getAttribute('rel')).includes('noreferrer'),'external link referrer')}
+  for(const link of await page.locator('.portal-contact-card[href]').all()){const href=await link.getAttribute('href');assert(!decodeURIComponent(href).includes(data.client.document)&&!decodeURIComponent(href).includes(data.client.name)&&!decodeURIComponent(href).includes('12345678000190'),'private info in link');if(href.startsWith('https:'))assert((await link.getAttribute('rel')).includes('noreferrer'),'external link referrer')}
   await page.getByText('Como pagar meus honorários?',{exact:true}).click()
   assert(await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).isVisible(),'FAQ action')
   assert(await page.getByText('Onde encontro os documentos da empresa?',{exact:true}).count()===0,'unauthorized FAQ')
