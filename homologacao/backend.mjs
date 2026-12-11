@@ -45,7 +45,15 @@ export function authClient(config, key = config.anon) {
 }
 
 export function createBackend(config,{syntheticDocuments=true}={}) {
-  const pool = new pg.Pool({connectionString:config.backendDb, max:8, connectionTimeoutMillis:4000})
+  const connection = {connectionString:config.backendDb}
+  if (config.databaseCa) {
+    const database = new URL(config.backendDb)
+    // An SSL parameter in the URL would replace the explicit CA in node-postgres.
+    database.searchParams.delete('sslmode')
+    connection.connectionString = database.href
+    connection.ssl = {ca:config.databaseCa, rejectUnauthorized:true}
+  }
+  const pool = new pg.Pool({...connection, max:8, connectionTimeoutMillis:4000})
   const service = authClient(config, config.service)
   const transact = async run => {
     const db = await pool.connect()

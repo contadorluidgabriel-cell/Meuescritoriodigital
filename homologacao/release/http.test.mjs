@@ -1,4 +1,5 @@
 import {createServer} from 'node:http'
+import {rootCertificates} from 'node:tls'
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createPortalHandler} from './http.mjs'
@@ -79,5 +80,11 @@ test('produção e Preview exigem habilitação distinta e projeto Supabase sepa
   assert.equal(configuration({...stage,...forRef(ref)}).portalOrigin,'https://portal-preview.vercel.app')
   const production={VERCEL_ENV:'production',MED_PORTAL_ENABLED:'true'}
   assert.throws(()=>configuration({...production,...forRef(ref)}))
-  assert.equal(configuration({...production,...forRef(productionRef)}).portalOrigin,portalOrigin)
+  const official={...production,...forRef(productionRef)}
+  assert.throws(()=>configuration(official))
+  assert.throws(()=>configuration({...official,MED_PORTAL_DATABASE_CA:'certificado-inválido'}))
+  const verified={...official,MED_PORTAL_DATABASE_CA:rootCertificates[0]}
+  assert.equal(configuration(verified).portalOrigin,portalOrigin)
+  assert.equal(configuration(verified).backend.databaseCa,rootCertificates[0])
+  assert.throws(()=>configuration({...verified,MED_PORTAL_DATABASE_URL:verified.MED_PORTAL_DATABASE_URL+'&sslmode=disable'}))
 })
