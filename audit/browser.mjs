@@ -454,6 +454,41 @@ await check('dashboard render failure does not remove expedition history or navi
  await dashboardPage.getByRole('button',{name:'Registrar repasse',exact:true}).first().waitFor()
 })
 await dashboardPage.close()
+await check('V16 client portal presentation: authorized synthetic overview at four widths',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[],external=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})
+ const overview={client:{name:'Cliente sintético'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
+  {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,payments:[{date:'2026-12-03',value:130}]},
+  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,payments:[]}
+ ],services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',agenda:[],notices:[],requests:[],reminders:[]}
+ await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente sintético',exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Agenda',exact:true}).count()===0,'unauthorized module shown')
+  for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 finance overflow '+width)
+   await page.screenshot({path:'audit-screenshots/v16-portal-finance-'+width+'.png',fullPage:true})
+  }
+  await page.getByLabel('Situação',{exact:true}).selectOption('Quitado')
+  await page.getByRole('heading',{name:'Serviço avulso',exact:true}).waitFor()
+  assert(await page.getByRole('heading',{name:'Honorários contábeis',exact:true}).count()===0,'status filter not applied')
+  await page.getByLabel('Competência',{exact:true}).selectOption('2026-12')
+  await page.getByText('Nenhuma cobrança corresponde aos filtros.',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Serviços',exact:true}).click()
+  await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).waitFor()
+  assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).getAttribute('rel')==='noopener noreferrer','unsafe external navigation')
+  await page.setViewportSize({width:320,height:844})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 documents overflow')
+  assert(!errors.length,'page errors '+errors.join('; '))
+  assert(!external.length,'external requests '+external.join('; '))
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

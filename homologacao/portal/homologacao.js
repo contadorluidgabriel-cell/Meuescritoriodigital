@@ -1,3 +1,4 @@
+import {financeDisplayTotals,visibleFinance,serviceProgress} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -8,6 +9,7 @@ const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem da
 let account=null
 let selected=null
 let refreshId=0
+let financeStatus='all',financePeriod='all'
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -41,6 +43,8 @@ async function api(route,body) {
 function signIn(mode='login') {
   account=null
   selected=null
+  financeStatus='all'
+  financePeriod='all'
   logout.hidden=true
   const form=node('form',null,{className:'login-card'})
   form.append(node('h1',mode==='login'?'Entrar no portal':mode==='activate'?'Definir senha':'Recuperar acesso'))
@@ -114,14 +118,41 @@ function requestForm() {
   })
   return form
 }
+function financeHeader(panel,records){
+  const totals=financeDisplayTotals(records)
+  panel.append(node('p','Resumo de todas as cobranças disponíveis',{className:'portal-muted'}))
+  const metrics=node('div',null,{className:'portal-metrics'})
+  for(const [label,value] of [['Saldo em aberto',totals.open],['Saldo vencido',totals.overdue],['Recebido',totals.received],['Cobranças não canceladas',totals.billed]]){
+    const metric=node('div',null,{className:'portal-metric'})
+    metric.append(node('span',label),node('strong',currency.format(value)))
+    metrics.append(metric)
+  }
+  panel.append(metrics)
+  const filters=node('div',null,{className:'portal-filters'})
+  const status=node('select')
+  for(const [value,label] of [['all','Todas'],['open','Em aberto'],['overdue','Vencidas'],['Quitado','Quitadas'],['Cancelado','Canceladas']])status.append(node('option',label,{value}))
+  status.value=financeStatus
+  const period=node('select')
+  period.append(node('option','Todas',{value:'all'}))
+  for(const value of [...new Set(records.map(c=>c.competence).filter(v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v)))].sort().reverse())period.append(node('option',value.split('-').reverse().join('/'),{value}))
+  if(![...period.options].some(o=>o.value===financePeriod))financePeriod='all'
+  period.value=financePeriod
+  status.addEventListener('change',()=>{financeStatus=status.value;render();root.querySelector('.portal-filters select')?.focus()})
+  period.addEventListener('change',()=>{financePeriod=period.value;render();root.querySelectorAll('.portal-filters select')[1]?.focus()})
+  filters.append(field('Situação',status),field('Competência',period))
+  panel.append(filters)
+}
 function render() {
   logout.hidden=false
   const heading=node('h1',account.client.name)
   const modules=Object.keys(labels).filter(key=>account.permissions[key])
   if(!modules.includes(selected)) selected=modules[0]
-  root.replaceChildren(heading)
+  const intro=node('div',null,{className:'portal-account-heading'})
+  intro.append(node('p','PORTAL DO CLIENTE',{className:'eyebrow'}),heading,node('p','Acompanhe as informações disponibilizadas pelo escritório.',{className:'portal-muted'}))
+  root.replaceChildren(intro)
   if(!selected){root.append(node('p','Nenhum módulo disponível para este acesso.'));return}
-  const nav=node('nav')
+  const nav=node('nav',null,{className:'portal-module-nav'})
+  nav.setAttribute('aria-label','Módulos disponíveis')
   for(const key of modules){
     const control=button(labels[key],async()=>{selected=key;say();await refresh();root.querySelector('[aria-pressed=true]')?.focus()})
     control.setAttribute('aria-pressed',String(key===selected))
@@ -129,13 +160,30 @@ function render() {
   }
   const panel=node('section',null,{className:'portal-panel'})
   panel.append(node('h2',labels[selected]))
-  for(const item of account[selected]) {
+  const records=Array.isArray(account[selected])?account[selected]:[]
+  if(selected==='finance')financeHeader(panel,records)
+  const visible=selected==='finance'?visibleFinance(records,financeStatus,financePeriod):records
+  for(const item of visible) {
     if(selected==='finance') {
-      panel.append(article(item.description,item.status+' · '+date(item.due),
-        'Cobrança '+currency.format(item.total)+' · Recebido '+currency.format(item.cash)+' · Saldo '+currency.format(item.balance),
-        ...item.payments.map(p=>date(p.date)+' · '+currency.format(p.value))))
+      const entry=article(item.description,item.status+' · Vencimento: '+date(item.due),
+        'Cobrança '+currency.format(item.total)+' · Recebido '+currency.format(item.cash)+' · Saldo '+currency.format(item.balance))
+      if(item.competence)entry.append(node('p','Competência: '+item.competence.split('-').reverse().join('/'),{className:'portal-muted'}))
+      if(Array.isArray(item.payments)&&item.payments.length){
+        const history=node('details',null,{className:'portal-history'})
+        history.append(node('summary','Histórico de recebimentos ('+item.payments.length+')'))
+        for(const p of item.payments)history.append(node('p',date(p.date)+' · '+currency.format(p.value)))
+        entry.append(history)
+      }
+      panel.append(entry)
     } else if(selected==='services'){
-      panel.append(article(item.title,item.status+(item.progress===null?'':' · '+item.progress+'%'),item.description))
+      const progress=serviceProgress(item.progress)
+      const entry=article(item.title,item.status+(progress===null?'':' · '+progress+'%'),item.description)
+      if(progress!==null){
+        const bar=node('progress',null,{max:100,value:progress,className:'portal-service-progress'})
+        bar.setAttribute('aria-label','Progresso de '+item.title)
+        entry.append(bar)
+      }
+      panel.append(entry)
     } else if(selected==='agenda'){
       panel.append(article(item.title,date(item.date),item.category))
     } else if(selected==='documents'){
@@ -158,7 +206,7 @@ function render() {
       node('p','Se o Google solicitar acesso, confirme a conta utilizada e fale com seu contador.',{className:'portal-drive-help'}))
     panel.insertBefore(folderCard,panel.children[1]||null)
   }
-  if(!account[selected].length && !folderLink) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':'Nenhum registro disponível.'))
+  if(!visible.length && !folderLink) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':selected==='finance'&&records.length?'Nenhuma cobrança corresponde aos filtros.':'Nenhum registro disponível.'))
   if(selected==='notices' && account.reminders.length){
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))

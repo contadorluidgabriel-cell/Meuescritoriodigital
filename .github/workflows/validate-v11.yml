@@ -40,9 +40,9 @@ jobs:
       - name: Regression tests on patched source
         run: pnpm test
 
-      - name: Portal V16 Drive link contracts
-        if: ${{ hashFiles('homologacao/drive-documents.test.mjs') != '' }}
-        run: node --test homologacao/drive-documents.test.mjs
+      - name: Portal V16 presentation and Drive contracts
+        if: ${{ hashFiles('homologacao/portal/presentation.test.mjs') != '' }}
+        run: node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs
 
       - name: Verify legacy bundle
         run: |

@@ -6,6 +6,7 @@ on:
       - 'src/**'
       - 'scripts/**'
       - 'audit/**'
+      - 'homologacao/portal/**'
       - 'audit.html'
       - '.github/workflows/visual-audit.yml'
       - 'vite.config.js'

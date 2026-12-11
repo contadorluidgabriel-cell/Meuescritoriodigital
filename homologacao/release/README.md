@@ -23,3 +23,9 @@ O teste local do pacote verifica respostas HTTP e controles de origem. A Vercel,
 ## Operação do Google Drive
 
 A ficha do cliente explica que a revogação do portal e a remoção de permissões no Drive são operações distintas. A aba Documentos orienta o cliente a usar a conta Google que recebeu o compartilhamento. Os contratos de link são validados pelo CI; essa validação não substitui o teste com duas contas Google distintas. O projeto Supabase oficial continua sendo o destino de produção. A validação local segue isolada; não usar o banco oficial para fixtures e não alterar os gates de acesso sem aprovação.
+
+## Revisão V16.1–V16.4
+
+- Ficha: estado visual isolado por cliente, indicação de permissões salvas e alterações ainda não salvas, estado de consulta e tentativa novamente.
+- Portal: apresentação responsiva com módulos autorizados, totais derivados dos valores já calculados pelo servidor, filtros de competência/situação e progresso informado pelo MED; testes de contratos e navegador com respostas sintéticas.
+- Pré-implantação: conferir, em ambiente isolado, a migração aditiva, privilégios mínimos do papel de execução, rejeição de usuários externos nas rotas internas MED/CRM, revogação, limites de tentativas e paridade do Auth gerenciado. Confirmar o compartilhamento restrito do Drive com duas contas Google e retirada da permissão. Conferir build do pacote, proteção do Preview, rollback e domínios antes de solicitar aprovação. Nenhum gate, credencial, esquema, serviço ou deployment de produção foi alterado por esta revisão de apresentação. A prova de autorização e a homologação gerenciada permanecem pendentes.

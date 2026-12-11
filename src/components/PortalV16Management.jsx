@@ -21,12 +21,17 @@ async function uploadDocument(session,clientId,file) {
   return data
 }
 
-export default function PortalV16Management({client,session,request,syntheticDocuments=false}) {
+export default function PortalV16Management(props) {
+  return <PortalV16ClientManagement key={String(props.client.id)+':'+String(props.session?.user?.id||'owner')} {...props}/>
+}
+function PortalV16ClientManagement({client,session,request,syntheticDocuments=false}) {
   const [data,setData]=useState(null)
   const [permissions,setPermissions]=useState({})
   const [claim,setClaim]=useState('')
   const [status,setStatus]=useState('')
   const [busy,setBusy]=useState(false)
+  const [loading,setLoading]=useState(true)
+  const [retry,setRetry]=useState(0)
   const [kind,setKind]=useState('services')
   const [source,setSource]=useState('')
   const load=async()=>{
@@ -34,7 +39,19 @@ export default function PortalV16Management({client,session,request,syntheticDoc
     setData(next)
     setPermissions(next.permissions)
   }
-  useEffect(()=>{load().catch(e=>setStatus(e.message))},[session,client.id,request])
+  useEffect(()=>{
+    let current=true
+    setLoading(true)
+    setData(null)
+    setPermissions({})
+    setClaim('')
+    setStatus('')
+    request(client.id,'status').then(next=>{
+      if(current){setData(next);setPermissions(next.permissions||{})}
+    }).catch(()=>{if(current)setStatus('Não foi possível consultar o vínculo. Tente novamente.')})
+      .finally(()=>{if(current)setLoading(false)})
+    return ()=>{current=false}
+  },[session,client.id,request,retry])
   async function perform(operation,extra={}) {
     if(busy) return
     setBusy(true)
@@ -68,9 +85,12 @@ export default function PortalV16Management({client,session,request,syntheticDoc
     finally {setBusy(false)}
   }
 
-  const canManage=data?.eligible && ['active','pending'].includes(data.state)
-  return <section className="cc-panel med-portal-owner">
-    <header><h2>Portal do Cliente</h2><span className="cc-tag">{states[data?.state] || 'Consultando vínculo'}</span></header>
+  const canManage=!loading && data?.eligible && ['active','pending'].includes(data.state)
+  const selectedCount=Object.keys(labels).filter(key=>permissions[key]===true).length
+  const savedCount=Object.keys(labels).filter(key=>data?.permissions?.[key]===true).length
+  const dirty=!!data&&Object.keys(labels).some(key=>!!permissions[key]!==!!data.permissions?.[key])
+  return <section className="cc-panel med-portal-owner med-portal-v16" aria-busy={loading||busy}>
+    <header><h2>Portal do Cliente</h2><span className="cc-tag">{states[data?.state] || (loading?'Consultando vínculo':'Consulta indisponível')}</span></header>
     <p>{syntheticDocuments?'Homologação · cadastro sintético':'O cliente abre a pasta do Google Drive registrada na ficha.'}</p>
     <details className="notice">
       <summary>Documentos no Google Drive: compartilhamento e revogação</summary>
@@ -78,15 +98,19 @@ export default function PortalV16Management({client,session,request,syntheticDoc
       <p>Ao desmarcar Documentos ou revogar o acesso no MED, o portal deixa de oferecer o link. O compartilhamento do Drive não é revogado automaticamente; remova também a permissão no Google Drive se quiser encerrar o acesso aos arquivos.</p>
     </details>
     <label className="client-field"><span>CPF/CNPJ</span><input readOnly value={client.documento}/></label>
-    <fieldset disabled={!data?.eligible || busy}><legend>Permissões individuais</legend>
+    {!loading&&!data&&<button type="button" disabled={busy} onClick={()=>setRetry(value=>value+1)}>Tentar novamente</button>}
+    <p className="med-v16-permission-summary">Módulos selecionados: {selectedCount} de 6 · Permissões salvas: {savedCount} de 6</p>
+    {dirty&&<p className="med-portal-hint">Alterações ainda não salvas. Confirme em Salvar permissões ou na emissão do acesso.</p>}
+    {data&&!data.eligible&&<p className="med-portal-hint">Este cadastro não está habilitado para administrar acessos ao portal.</p>}
+    <fieldset className="med-v16-permission-grid" disabled={loading||!data?.eligible || busy}><legend>Permissões individuais</legend>
       {Object.entries(labels).map(([key,label])=><label className="med-check" key={key}><input type="checkbox" checked={!!permissions[key]}
         onChange={e=>setPermissions({...permissions,[key]:e.target.checked})}/> {label}</label>)}
     </fieldset>
     <div className="med-portal-actions">
-      {data?.eligible && data.state!=='active' && <button disabled={busy} onClick={()=>perform('issue',{permissions})}>Emitir primeiro acesso</button>}
-      {data?.state==='active' && <button disabled={busy} onClick={()=>perform('recover',{permissions})}>Recuperar acesso</button>}
-      {canManage && <button disabled={busy} onClick={()=>perform('permissions',{permissions})}>Salvar permissões</button>}
-      {['active','pending'].includes(data?.state) && <button disabled={busy} onClick={()=>perform('revoke')}>Revogar acesso</button>}
+      {!loading && data?.eligible && data.state!=='active' && <button disabled={busy} onClick={()=>perform('issue',{permissions})}>Emitir primeiro acesso</button>}
+      {!loading && data?.state==='active' && <button disabled={busy} onClick={()=>perform('recover',{permissions})}>Recuperar acesso</button>}
+      {canManage && <button disabled={busy||!dirty} onClick={()=>perform('permissions',{permissions})}>Salvar permissões</button>}
+      {!loading && ['active','pending'].includes(data?.state) && <button disabled={busy} onClick={()=>perform('revoke')}>Revogar acesso</button>}
     </div>
     <p role="status">{status}</p>
     {claim && <div className="notice"><label className="client-field"><span>Código de uso único · válido por 30 minutos</span>
