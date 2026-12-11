@@ -929,6 +929,34 @@ await check('V16.6.4 notification center, profile and scoped deadlines',async()=
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await context.close()}
 })
+await check('V16.6.4 optional completion communication and explicit confirmation',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'communication',exact:true}).click()
+  assert(await page.getByRole('link',{name:'Falar com o cliente',exact:true}).getAttribute('href')==='https://wa.me/5591999999999','wrong recipient')
+  await page.getByRole('button',{name:'Concluir e preparar aviso',exact:true}).click()
+  const dialog=page.getByRole('dialog',{name:'Comunicação com cliente'})
+  await dialog.waitFor()
+  assert(await page.getByTestId('published-count').textContent()==='0','completion sent a notice automatically')
+  const submit=dialog.getByRole('button',{name:'Notificar pelo Portal'})
+  assert(await submit.isDisabled(),'explicit confirmation required')
+  await dialog.getByLabel('Modelo').selectOption('1')
+  await dialog.getByLabel('Mensagem para o cliente').fill('Guia disponível na pasta Fiscal.')
+  const wa=await dialog.getByRole('link',{name:'Abrir WhatsApp'}).getAttribute('href')
+  assert(wa.includes(encodeURIComponent('Guia disponível na pasta Fiscal.'))&&!wa.includes('OBSERVACAO'),'wrong WhatsApp message')
+  await dialog.getByRole('checkbox').check();await submit.click()
+  await dialog.getByText('Aviso publicado no Portal do Cliente.').waitFor()
+  const payload=JSON.parse(await page.getByTestId('published-payload').textContent())
+  assert(payload.recipients.join(',')==='communication-client'&&payload.completion.kind==='task'&&payload.completion.id==='communication-task'&&payload.notice.action==='documents'&&!JSON.stringify(payload).includes('OBSERVACAO PRIVADA'),'incorrect publication payload')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>{const r=document.querySelector('.med-communication-dialog').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1}),'composer overflows '+width)}
+  await dialog.getByRole('button',{name:'Fechar',exact:true}).click()
+  await page.getByRole('button',{name:'Notificar cliente',exact:true}).click()
+  await dialog.getByRole('checkbox').check();await dialog.getByRole('button',{name:'Notificar pelo Portal'}).click()
+  await dialog.getByText('Aviso já registrado para esta conclusão.').waitFor()
+  assert(await page.getByTestId('published-count').textContent()==='1','duplicate notification')
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

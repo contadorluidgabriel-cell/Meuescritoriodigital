@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {validProcessDate} from '../src/lib/processCancellation.js'
 export const NOTICE_PREFIX='notice-v1:'
 export const noticeDepartments=['Contábil','Fiscal','Departamento Pessoal','Societário','Administrativo','Geral']
@@ -38,4 +39,9 @@ export function eligibleNoticeDirectory(clients,accounts,normalizeDocument){
  for(const c of clients){const doc=normalizeDocument(c?.documento??c?.cnpj??c?.cpf);if(doc)counts.set(doc,(counts.get(doc)||0)+1);const id=String(c?.id||'');ids.set(id,(ids.get(id)||0)+1)}
  const byId=new Map(clients.map(c=>[String(c?.id||''),c]))
  return accounts.flatMap(a=>{const c=byId.get(a.client_id),doc=normalizeDocument(c?.documento??c?.cnpj??c?.cpf);if(!c||c.status!=='Ativo'||!a.client_id||ids.get(a.client_id)!==1||!doc||counts.get(doc)!==1||doc!==a.document_key||!(c.tipo==='PJ'&&doc.length===14||c.tipo==='PF'&&doc.length===11)||!['active','pending'].includes(a.state)||a.prepared_status!=='prepared'||a.prepared_document!==doc||a.permissions?.notices!==true||a.prepared_permissions?.notices!==true)return [];return [{id:a.client_id,document:doc,name:clean(c.razao||c.nome||c.fantasia,200)||'Cliente',regime:c.tipo==='PF'?'Pessoa física':clean(c.tributacao,80)||'Não informado'}]}).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
+}
+
+export function completionNoticeKey(office,clientId,document,kind,sourceId){
+ const digest=createHash('sha256').update(JSON.stringify([office,clientId,document,kind,sourceId])).digest('hex').slice(0,32)
+ return NOTICE_PREFIX+[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20)].join('-')
 }

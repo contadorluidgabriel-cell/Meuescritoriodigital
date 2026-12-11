@@ -32,7 +32,7 @@ let moreOpen=false
 let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
 const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
 const monotonicNow=()=>performance.now()
-function invalidateOverview(){if(bell)bell.hidden=true;if(profile)profile.hidden=true;lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
+function invalidateOverview(){if(bell){bell.hidden=true;bell.querySelector('span').textContent='';bell.setAttribute('aria-label','Notificações')}if(profile)profile.hidden=true;lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25

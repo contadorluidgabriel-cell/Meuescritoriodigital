@@ -6,7 +6,7 @@ import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPort
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
 import {financePortalDocument} from './finance-portal.mjs'
 import {completedCommunicationSource} from '../src/lib/clientCommunication.js'
-import {NOTICE_PREFIX,groupKey,noticeMeta,normalizeNotice,noticeDay,noticeStatus,summarizeNotices,eligibleNoticeDirectory} from './notice-center.mjs'
+import {NOTICE_PREFIX,groupKey,noticeMeta,normalizeNotice,noticeDay,noticeStatus,summarizeNotices,eligibleNoticeDirectory,completionNoticeKey} from './notice-center.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
 
 export const bucket = 'portal-v16-homologacao'
@@ -153,8 +153,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           if(ids.length!==1||!work||typeof work.id!=='string'||value.meta.state!=='published'||value.meta.start!==today)throw bad('Revise a conclusão e o destinatário.')
           const data=await workspaceData(db,id)
           if(!data||data.document!==allowed.get(id)||!completedCommunicationSource(data.payload,id,work.kind,work.id))throw bad('A conclusão ainda não está confirmada na nuvem ou o vínculo não permite este aviso. Confira e sincronize o MED.')
-          const digest=hash(JSON.stringify([office,id,data.document,work.kind,work.id])).slice(0,32)
-          source=NOTICE_PREFIX+[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20)].join('-')
+          source=completionNoticeKey(office,id,data.document,work.kind,work.id)
         }
         const existing=await noticeRows(db)
         const duplicate=existing.filter(r=>r.source_id===source)
