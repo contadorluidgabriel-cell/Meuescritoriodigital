@@ -846,6 +846,32 @@ await check('V16.6.1 theme preference, all modules, reduced motion and responsiv
   assert(!errors.length,'runtime '+errors.join('; '))
  }finally{await context.close()}
 })
+await check('V16.6.2 personalized home priority, consultation freshness and no private persistence',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ let requests=0,denied=false
+ const overview={client:{name:'Empresa MEI sintética',type:'PJ',regime:'MEI'},permissions:{finance:true,agenda:true,services:true,notices:true},finance:[{id:'fee',description:'Honorários exemplo',balance:250,status:'Pendente',due:'2026-12-10',payments:[]}],agenda:[],obligations:[{id:'o',title:'Obrigação exemplo',status:'Pendente',due:'2026-12-10'}],services:[{id:'s',title:'Serviço exemplo',status:'Aguardando cliente'}],notices:[{id:'n',title:'Aviso prioritário',body:'Teste',important:true,canConfirm:true}],documents:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return denied?r.fulfill({status:401,json:{error:'Credenciais'}}):r.fulfill({json:overview})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa MEI sintética'}).waitFor()
+  assert(await page.locator('.company-summary-card').count()===4,'home added redundant cards')
+  assert(await page.locator('.company-attention-label').first().textContent()==='Honorários em atraso','priority order')
+  assert(await page.locator('.company-consultation time').textContent()==='11/12/2026 09:00 (horário de Belém)','initial consultation')
+  assert(await page.locator('.company-notice-link').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.company-overview'))&Node.DOCUMENT_POSITION_FOLLOWING)),'notice not promoted')
+  await page.locator('.company-summary-card').first().click();await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  await page.locator('.portal-module-nav [data-module=company]').click()
+  assert(requests===1,'navigation triggered overview')
+  const first=await page.locator('.company-consultation time').getAttribute('datetime')
+  await page.clock.setFixedTime(new Date('2026-12-11T12:01:00Z'))
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(old=>document.querySelector('.company-consultation time')?.dateTime!==old,first)
+  assert(await page.locator('.company-consultation time').textContent()==='11/12/2026 09:01 (horário de Belém)','unchanged data did not refresh timestamp')
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'home overflow '+width)}
+  denied=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  assert(await page.locator('.company-consultation').count()===0,'stale timestamp after denial')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence')
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

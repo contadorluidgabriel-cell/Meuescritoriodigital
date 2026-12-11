@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -25,12 +25,13 @@ const categories=['Envio de documentos','Admissão','Demissão','Alteração cad
 const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem data'
 let account=null
+let lastConsultedAt=0
 let selected=null
 let moreOpen=false
 let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
 const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
 const monotonicNow=()=>performance.now()
-function invalidateOverview(){++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
+function invalidateOverview(){lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25
@@ -331,11 +332,18 @@ function companySection(title,fields){
  const dl=node('dl');for(const [label,value] of fields)dl.append(infoRow(label,value))
  card.append(dl);return card
 }
+function updateConsultationLabel(){
+ const el=root.querySelector('.company-consultation time')
+ if(!el||!lastConsultedAt)return
+ el.dateTime=new Date(lastConsultedAt).toISOString()
+ el.textContent=portalConsultationLabel(lastConsultedAt)
+}
 function companyHome(){
  const c=account.client||{},isPF=c.type==='PF'
  const wrap=node('section',null,{className:'company-home'})
  const title=node('h2',isPF?'Meu cadastro':'Minha Empresa',{className:'company-title',tabIndex:-1})
- wrap.append(title,node('p','Sua central de informações com o escritório.',{className:'company-subtitle'}))
+ const today=renderedDay||portalToday(),layout=portalHomeLayout(account,today)
+ wrap.append(title,node('p',layout.subtitle,{className:'company-subtitle'}))
  const hero=node('section',null,{className:'company-hero'})
  const top=node('div',null,{className:'company-hero-top'})
  const emblem=node('div',null,{className:'company-emblem'});emblem.append(glyph('company'))
@@ -355,8 +363,14 @@ function companyHome(){
  if(c.regime)tags.append(node('span',c.regime))
  hero.append(tags,node('p','Informações do cadastro do escritório, não consulta à Receita Federal.',{className:'company-disclaimer'}))
  wrap.append(hero)
- const today=renderedDay||portalToday()
- const summary=portalHomeSummary(account,today)
+ const consultation=node('div',null,{className:'company-consultation'})
+ const stamp=node('time',portalConsultationLabel(lastConsultedAt),{dateTime:lastConsultedAt?new Date(lastConsultedAt).toISOString():''})
+ consultation.append(node('span','Última consulta ao MED'),stamp,node('small','Indica a consulta dos dados, não a data de alteração do cadastro.'));wrap.append(consultation)
+ if(account.permissions?.notices===true&&Array.isArray(account.notices)&&account.notices.length){
+  const important=account.notices.find(n=>n.important===true&&!n.readAt),unread=account.notices.filter(n=>n.canConfirm&&!n.readAt).length
+  const notice=button('',()=>navigate('notices'));notice.className='company-notice-link';notice.append(glyph('notices'),node('span',important?'Comunicado importante: '+important.title:unread?unread+' comunicado(s) aguardando leitura':account.notices.length===1?'1 comunicado disponível':account.notices.length+' comunicados disponíveis'),glyph('arrow'));wrap.append(notice)
+ }
+ const summary=layout.cards
  if(summary.length){
   const section=node('section',null,{className:'company-overview'})
   section.append(node('h3','Visão geral'))
@@ -385,13 +399,10 @@ function companyHome(){
     if(item.competence)control.append(node('small','Competência: '+item.competence.split('-').reverse().join('/')))
     if(item.reference==='general'||item.reference==='estimate')control.append(node('small','Confirme a guia, feriados e eventuais prorrogações. Não indica débito nem pagamento.'))
    }else control.append(node('strong',String(item.value)),node('small',item.detail))
+   if(item.attention){control.classList.add('company-attention-card');control.append(node('span',item.attention,{className:'company-attention-label'}))}
    control.setAttribute('aria-label','Abrir '+labels[item.key]);cards.append(control)
   }
   section.append(cards);wrap.append(section)
- }
- if(account.permissions?.notices===true&&Array.isArray(account.notices)&&account.notices.length){
-  const important=account.notices.find(n=>n.important===true&&!n.readAt),unread=account.notices.filter(n=>n.canConfirm&&!n.readAt).length
-  const notice=button('',()=>navigate('notices'));notice.className='company-notice-link';notice.append(glyph('notices'),node('span',important?'Comunicado importante: '+important.title:unread?unread+' comunicado(s) aguardando leitura':account.notices.length===1?'1 comunicado disponível':account.notices.length+' comunicados disponíveis'),glyph('arrow'));wrap.append(notice)
  }
  const fields=node('div',null,{className:'company-data-grid'})
  const registration=isPF?[['Nome',c.name]]:[['Razão social',c.name],['Nome fantasia',c.tradeName],['Tributação',c.regime],['Atividade',c.activity]]
@@ -675,9 +686,10 @@ function refresh(focus=false) {
       if(!data?.client||!data?.permissions||typeof data.permissions!=='object')throw Error('Resposta de sessão inválida.')
       const signature=JSON.stringify(data)
       const changed=!account||signature!==accountSignature||renderedDay!==portalToday()
-      account=data;accountSignature=signature;authorizedAt=monotonicNow();scheduleExpiry()
+      account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
       // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
       if(changed)render()
+      else updateConsultationLabel()
       if(focus)root.focus()
     } catch(error) {
       if(id!==refreshId||loggingOut)return

@@ -153,3 +153,30 @@ export function financePaymentHistory(records,period='all',today=portalToday()){
  return rows(records).flatMap(charge=>rows(charge.payments).filter(p=>p&&cents(p.value)>0).map(payment=>({charge,payment,date:validDay(payment.date)&&payment.date<=today?payment.date:''}))).filter(p=>period==='all'||(period==='undated'?!p.date:p.date.slice(0,7)===period)).sort((a,b)=>b.date.localeCompare(a.date)||String(a.charge.id).localeCompare(String(b.charge.id)))
 }
 export function financeHistoryTotal(history){return rows(history).reduce((n,p)=>n+cents(p.payment.value),0)/100}
+
+// The dashboard reorders existing authorized cards; it never adds financial or legal facts.
+export function portalHomeLayout(account={},today=portalToday()){
+ const c=account.client||{},p=account.permissions||{},isPF=c.type==='PF',mei=!isPF&&c.type==='PJ'&&c.regime==='MEI',simples=!isPF&&c.type==='PJ'&&c.regime==='Simples Nacional',avulso=c.relationship==='Avulso'
+ const subtitle=isPF?'Acompanhe seu atendimento e as informações disponibilizadas pelo escritório.':mei?'Acompanhe os prazos do seu MEI e os serviços do escritório.':simples?'Acompanhe a rotina da sua empresa no Simples Nacional.':'Acompanhe as informações e os serviços disponibilizados para sua empresa.'
+ const obligations=p.agenda===true?portalObligationList(account,{},today):[]
+ const overdue=obligations.filter(o=>o.timing==='overdue').length
+ const waiting=portalServiceList(account,'active').filter(s=>s.status==='Aguardando cliente').length
+ const cards=portalHomeSummary(account,today).map(card=>{
+  let priority=0,attention=''
+  if(card.key==='finance'){
+   priority=avulso?20:40
+   if(card.overdue>0){priority=100;attention='Honorários em atraso'}
+   else if(card.nextDue===today){priority=90;attention='Vencimento hoje'}
+  }
+  if(card.key==='agenda'){priority=mei||simples?35:20;if(card.value===today){priority=75;attention=card.reference==='published'?'Prazo de hoje':'Referência de hoje'}}
+  if(card.key==='obligations'){priority=15;if(overdue){priority=95;attention=overdue===1?'1 prazo vencido':overdue+' prazos vencidos'}}
+  if(card.key==='services'){priority=avulso?60:10;if(waiting){priority=85;attention=waiting===1?'1 serviço aguarda você':waiting+' serviços aguardam você'}}
+  return {...card,priority,attention}
+ }).sort((a,b)=>b.priority-a.priority)
+ return {subtitle,cards,profile:isPF?'Pessoa física':mei?'MEI':simples?'Simples Nacional':'Empresa'}
+}
+const consultationFormatter=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Belem',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+export function portalConsultationLabel(timestamp){
+ if(typeof timestamp!=='number'||!Number.isFinite(timestamp)||timestamp<=0||!Number.isFinite(new Date(timestamp).getTime()))return ''
+ return consultationFormatter.format(new Date(timestamp)).replace(',','')+' (horário de Belém)'
+}
