@@ -117,7 +117,7 @@ function say(value='') { message.textContent=value }
 
 async function api(route,body,signal) {
   const response=await fetch('/api/portal/'+route,body===undefined?{cache:'no-store',signal}:{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal,
   })
   if(!response.ok) {
     const error=await response.json()
@@ -696,6 +696,7 @@ function renderNotifications(panel){
  if(items.length>100)wrap.append(node('p','Mostrando os 100 avisos prioritários. Consulte os módulos para os demais registros.',{className:'portal-muted'}))
  panel.append(wrap)
 }
+let pushReconciliation=null
 function pushDeviceCard(){
  const card=node('section',null,{className:'portal-settings-card'})
  card.append(node('h3','Notificações no celular'),node('p','Receba alertas de novos comunicados neste dispositivo. O aviso não contém dados da empresa. A assinatura deve ser renovada após 90 dias.',{className:'portal-muted'}))
@@ -717,6 +718,8 @@ function pushDeviceCard(){
    if(mode==='enable'&&Notification.permission!=='granted'){
     if(await Notification.requestPermission()!=='granted')throw Error('Permissão de notificações não concedida.')
    }
+   await pushReconciliation
+   if(generation!==sessionGeneration||!account||loggingOut)return
    const reg=await registration()
    if(!reg?.active)throw Error('Abra novamente o Portal após a instalação para ativar notificações.')
    sub=await reg.pushManager.getSubscription()
@@ -731,7 +734,7 @@ function pushDeviceCard(){
    if(generation!==sessionGeneration||!account||loggingOut)return
    const desiredKey=keyBytes(config.publicKey)
    const currentKey=sub?.options?.applicationServerKey
-   if(currentKey&&String(new Uint8Array(currentKey))!==String(desiredKey)){
+   if(sub&&(!config.enabled||(currentKey&&String(new Uint8Array(currentKey))!==String(desiredKey)))){
     try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
     sub=null
    }
@@ -755,6 +758,22 @@ async function logoutPushDevice(){
  const reg=await navigator.serviceWorker.getRegistration(location.href)
  return await reg?.pushManager?.getSubscription()||null
  }catch{return null}
+}
+// A renewed or different account must not inherit a subscription from the previous user.
+async function reconcilePushDevice(data,generation){
+ const sub=await logoutPushDevice()
+ if(!sub||generation!==sessionGeneration||!account||loggingOut)return
+ try{
+  if(data.pushAvailable!==true||data.permissions?.notices!==true){
+   await sub.unsubscribe();return
+  }
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500)
+  let result
+  try{result=await api('push-config',{endpoint:sub.endpoint},controller.signal)}
+  finally{clearTimeout(timeout)}
+  if(generation!==sessionGeneration||!account||loggingOut)return
+  if(result.available!==true||result.enabled!==true)await sub.unsubscribe()
+ }catch{/* A transient network failure must not silently revoke a valid opt-in. */}
 }
 function renderAccount(panel){
  const wrap=node('section',null,{className:'portal-account-settings'})
@@ -875,7 +894,9 @@ function refresh(focus=false) {
       if(!data?.client||!data?.permissions||typeof data.permissions!=='object')throw Error('Resposta de sessão inválida.')
       const signature=JSON.stringify(data)
       const changed=!account||signature!==accountSignature||renderedDay!==portalToday()
+      const recheckDevice=!account||account.pushAvailable!==data.pushAvailable||account.permissions?.notices!==data.permissions?.notices
       account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
+      if(recheckDevice)pushReconciliation=reconcilePushDevice(data,sessionGeneration)
       // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
       if(changed)render()
       else {updateConsultationLabel();updateAttentionHeader()}

@@ -995,7 +995,7 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
  await context.addInitScript(({endpoint})=>{
   Object.defineProperty(window,'PushManager',{value:function(){},configurable:true})
   Object.defineProperty(window,'Notification',{value:{permission:'granted',requestPermission:async()=> 'granted'},configurable:true})
-  let subscription=null
+  let subscription=location.search.includes('old-device')?{endpoint,unsubscribe:async()=>{subscription=null;return true}}:null
   const manager={getSubscription:async()=>subscription,subscribe:async({applicationServerKey})=>{
    subscription={endpoint,options:{applicationServerKey:applicationServerKey.buffer},unsubscribe:async()=>{subscription=null;return true}}
    return subscription
@@ -1034,8 +1034,15 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
   await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
   assert(requests.some(([r,e])=>r==='logout'&&e===endpoint),'logout did not remove device')
   assert(await page.evaluate(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription())),'device remained subscribed')
-  signedIn=true;allowed=false
+  signedIn=true;allowed=true;enabled=false
+  const beforeSwitch=requests.filter(([r])=>r==='push-enable').length
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html?old-device')
+  await page.getByRole('heading',{name:'Cliente push sintético'}).waitFor()
+  await page.waitForFunction(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription()))
+  assert(requests.filter(([r])=>r==='push-enable').length===beforeSwitch,'previous account device was silently rebound')
+  allowed=false
   await page.reload();await page.getByRole('heading',{name:'Cliente push sintético'}).waitFor()
+  await page.waitForFunction(async()=>!(await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription()))
   await page.locator('#account-toggle').click()
   assert(await page.getByRole('heading',{name:'Notificações no celular'}).count()===0,'push visible without permission')
   assert(!errors.length,'runtime '+errors.join('; '))
