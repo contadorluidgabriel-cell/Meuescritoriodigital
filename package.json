@@ -1,12 +1,12 @@
 {
   "name": "meu-escritorio-digital-v12",
   "private": true,
-  "version": "14.7.2",
+  "version": "16.4.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "test": "node --test tests/*.test.mjs",
-    "build": "vite build",
+    "build": "vite build && node scripts/release-metadata.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

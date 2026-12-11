@@ -35,3 +35,7 @@ A ficha do cliente explica que a revogação do portal e a remoção de permiss�
 ## Verificação automatizada de empacotamento
 
 O CI monta o pacote em diretório temporário e confere a lista de arquivos, referências de CSS/JS, manifest, service worker, headers no-store/noindex, configuração sem deploy Git automático e ausência de arquivos de fixture no artefato. Não publica nem conecta ao banco. Execute `node --test homologacao/release/package.test.mjs` após `npm ci --prefix homologacao`. O teste de navegador de apresentação utiliza respostas sintéticas; a prova do Auth gerenciado e do isolamento em ambiente real continua uma etapa separada.
+
+## Consolidação V16.4.2
+
+O pacote gera `public/release.json` com a versão única de package.json, identificação da aplicação e SHA do checkout (ou metadado Git da Vercel quando o checkout não está disponível). O CI verifica a identidade do pacote e os contratos HTTP, sem ativar serviços ou modificar o banco. Não publicar pacote sem SHA confirmado. O histórico acima descreve as condições de preparação da V16; a publicação V16.4.1 foi informada pelo proprietário e os aliases foram auditados em 11/12/2026. Não pressupor que os testes locais equivalem a nova homologação gerenciada. Consulte [o procedimento de liberação e reversão](../../docs/release-process.md).

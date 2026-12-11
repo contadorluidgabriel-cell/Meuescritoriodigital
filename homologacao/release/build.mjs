@@ -2,6 +2,7 @@ import {copyFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
+import {releaseMetadata} from '../../scripts/release-metadata.mjs'
 
 const repository=fileURLToPath(new URL('../../',import.meta.url))
 if(!process.argv[2])throw Error('Informe um diretório novo para o pacote.')
@@ -30,7 +31,8 @@ const vercel=JSON.parse(read('portal/vercel.json'))
 json('vercel.json',{...vercel,framework:null,outputDirectory:'public',git:{deploymentEnabled:false}})
 const app=JSON.parse(read('package.json'))
 const homolog=JSON.parse(read('homologacao/package.json'))
-json('package.json',{name:'med-portal-release',private:true,type:'module',engines:{node:'24.x'},
+json('public/release.json',releaseMetadata('portal-cliente'))
+json('package.json',{name:'med-portal-release',version:app.version,private:true,type:'module',engines:{node:'24.x'},
   dependencies:{pg:homolog.dependencies.pg,'@supabase/supabase-js':app.dependencies['@supabase/supabase-js']}})
 await build({entryPoints:[resolve(repository,'homologacao/release/vercel.mjs')],outfile:resolve(out,'api/portal/[route].mjs'),
   bundle:true,format:'esm',platform:'node',target:'node24',packages:'external',logLevel:'warning'})
