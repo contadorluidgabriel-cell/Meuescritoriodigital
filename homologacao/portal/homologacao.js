@@ -41,7 +41,7 @@ async function api(route,body) {
   return route==='document'?response.blob():response.json()
 }
 
-function signIn(mode='login') {
+function signIn(mode='login',activationCode='') {
   account=null
   selected=null
   financeStatus='all'
@@ -50,14 +50,17 @@ function signIn(mode='login') {
   const form=node('form',null,{className:'login-card'})
   form.append(node('h1',mode==='login'?'Entrar no portal':mode==='activate'?'Definir senha':'Recuperar acesso'))
   if(mode==='recover') {
-    form.append(node('p','Solicite ao escritório um novo código por um canal já verificado. Depois, escolha Primeiro acesso para definir a senha.'))
+    form.append(node('p','Peça ao escritório um novo link para definir a senha. Se receber um código, escolha Primeiro acesso.'))
   } else {
     form.append(field('CPF ou CNPJ',input('document','text',{maxLength:32,autocomplete:'username'})))
-    if(mode==='activate') form.append(field('Código de uso único',input('claim','text',{maxLength:43,autocomplete:'one-time-code'})))
+    if(mode==='activate') {
+      if(activationCode) form.append(input('claim','hidden',{value:activationCode}))
+      else form.append(field('Código de uso único',input('claim','text',{maxLength:43,autocomplete:'one-time-code'})))
+    }
     form.append(field(mode==='login'?'Senha':'Nova senha',input('password','password',{autocomplete:mode==='login'?'current-password':'new-password'})))
     if(mode==='activate'){
       form.append(field('Confirme a nova senha',input('confirm','password',{autocomplete:'new-password'})))
-      form.append(node('p','Use pelo menos 15 caracteres.',{className:'hint'}))
+      form.append(node('p','Você pode usar uma frase com pelo menos 15 caracteres, incluindo espaços.',{className:'hint'}))
     }
     const submit=node('button',mode==='login'?'Entrar':'Salvar senha',{type:'submit',className:'primary'})
     form.append(submit)
@@ -236,5 +239,11 @@ logout.addEventListener('click',async()=>{
   catch(error) {say(error.message)}
 })
 window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();void refresh()}})
-void refresh()
+const fragment=new URLSearchParams(location.hash.slice(1))
+const activationCode=fragment.get('primeiro-acesso')
+if(fragment.has('primeiro-acesso')) history.replaceState(history.state,'',location.pathname+location.search)
+if(/^[A-Za-z0-9_-]{43}$/.test(activationCode || '')) {
+  signIn('activate',activationCode)
+  root.setAttribute('aria-busy','false')
+} else void refresh()
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{})

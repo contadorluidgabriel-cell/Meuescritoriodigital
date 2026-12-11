@@ -24,7 +24,7 @@ async function uploadDocument(session,clientId,file) {
 export default function PortalV16Management(props) {
   return <PortalV16ClientManagement key={String(props.client.id)+':'+String(props.session?.user?.id||'owner')} {...props}/>
 }
-function PortalV16ClientManagement({client,session,request,syntheticDocuments=false}) {
+function PortalV16ClientManagement({client,session,request,portalUrl,syntheticDocuments=false}) {
   const [data,setData]=useState(null)
   const [permissions,setPermissions]=useState({})
   const [claim,setClaim]=useState('')
@@ -89,6 +89,26 @@ function PortalV16ClientManagement({client,session,request,syntheticDocuments=fa
   const selectedCount=Object.keys(labels).filter(key=>permissions[key]===true).length
   const savedCount=Object.keys(labels).filter(key=>data?.permissions?.[key]===true).length
   const dirty=!!data&&Object.keys(labels).some(key=>!!permissions[key]!==!!data.permissions?.[key])
+  let invitation=''
+  if (/^[A-Za-z0-9_-]{43}$/.test(claim)) {
+    const link=new URL(portalUrl)
+    link.hash='primeiro-acesso='+claim
+    invitation=[
+      'Olá! O Portal do Cliente do escritório Contador Luid Gabriel está disponível para você consultar as informações que compartilhamos.',
+      'Abra seu link de primeiro acesso\n'+link.href,
+      'Informe seu CPF ou CNPJ cadastrado e crie uma senha com pelo menos 15 caracteres. Pode ser uma frase com espaços.',
+      'O link é de uso único e vale por 30 minutos a partir da emissão.',
+      'Para entrar depois, acesse '+portalUrl+' com seu CPF ou CNPJ e a senha que você criou.',
+    ].join('\n\n')
+  }
+  async function copyInvitation() {
+    try {
+      await navigator.clipboard.writeText(invitation)
+      setStatus('Mensagem copiada. Envie pelo canal que você já usa com o cliente.')
+    } catch {
+      setStatus('Abra Ver mensagem e selecione o texto para copiar.')
+    }
+  }
   return <section className="cc-panel med-portal-owner med-portal-v16" aria-busy={loading||busy}>
     <header><h2>Portal do Cliente</h2><span className="cc-tag">{states[data?.state] || (loading?'Consultando vínculo':'Consulta indisponível')}</span></header>
     <p>{syntheticDocuments?'Homologação · cadastro sintético':'O cliente abre a pasta do Google Drive registrada na ficha.'}</p>
@@ -113,9 +133,17 @@ function PortalV16ClientManagement({client,session,request,syntheticDocuments=fa
       {!loading && ['active','pending'].includes(data?.state) && <button disabled={busy} onClick={()=>perform('revoke')}>Revogar acesso</button>}
     </div>
     <p role="status">{status}</p>
-    {claim && <div className="notice"><label className="client-field"><span>Código de uso único · válido por 30 minutos</span>
-      <input readOnly value={claim} onFocus={event=>event.target.select()}/></label>
-      <button onClick={()=>setClaim('')}>Ocultar código</button></div>}
+    {invitation && <div className="notice">
+      <button type="button" onClick={copyInvitation}>Copiar mensagem para o cliente</button>
+      <details>
+        <summary>Ver mensagem</summary>
+        <label className="client-field"><span>Mensagem de primeiro acesso</span>
+          <textarea aria-label="Mensagem de primeiro acesso" readOnly rows={9} value={invitation} onFocus={event=>event.target.select()}/></label>
+        <label className="client-field"><span>Código de uso único · válido por 30 minutos</span>
+          <input readOnly value={claim} onFocus={event=>event.target.select()}/></label>
+      </details>
+      <button type="button" onClick={()=>setClaim('')}>Ocultar mensagem</button>
+    </div>}
     {canManage && <section>
       <h3>Publicações</h3>
       {syntheticDocuments && <form onSubmit={upload}>

@@ -41,10 +41,18 @@ async function ownerSignIn(user) {
   await click(med,'Entrar')
   await click(med,config.clients[0].nome)
 }
-async function activate(claim,secret) {
-  await portal.goto(portalPath)
-  await click(portal,'Primeiro acesso')
-  await fills(portal,[['CPF ou CNPJ',config.clients[0].documento],['Código de uso único',claim],['Nova senha',secret],['Confirme a nova senha',secret]])
+async function activate(claim,secret,link) {
+  await portal.goto(link || portalPath)
+  if(link){
+    await portal.getByRole('heading',{name:'Definir senha'}).waitFor(wait({}))
+    assert.equal(await portal.getByLabel('Código de uso único',{exact:true}).count(),0)
+    assert.equal(await portal.locator('input[type=hidden][name=claim]').inputValue(),claim)
+    assert.equal(portal.url(),portalPath)
+  } else {
+    await click(portal,'Primeiro acesso')
+    await fills(portal,[['Código de uso único',claim]])
+  }
+  await fills(portal,[['CPF ou CNPJ',config.clients[0].documento],['Nova senha',secret],['Confirme a nova senha',secret]])
   await click(portal,'Salvar senha')
   await portal.getByRole('heading',{name:config.clients[0].nome}).waitFor(wait({}))
 }
@@ -70,15 +78,26 @@ try {
   await requests.check()
   await med.getByRole('checkbox',{name:'Documentos',exact:true}).check()
   await issue.click()
+  await med.context().grantPermissions(['clipboard-read','clipboard-write'])
+  await click(med,'Copiar mensagem para o cliente')
+  await notice(med,'Mensagem copiada. Envie pelo canal que você já usa com o cliente.')
+  await med.getByText('Ver mensagem',{exact:true}).click()
+  const invitation=await med.getByLabel('Mensagem de primeiro acesso',{exact:true}).inputValue()
+  assert.equal(await med.evaluate(()=>navigator.clipboard.readText()),invitation)
+  assert.match(invitation,/CPF ou CNPJ cadastrado/)
+  assert.match(invitation,/15 caracteres/)
+  assert.equal(invitation.includes(config.clients[0].documento),false)
   const code=med.getByLabel('Código de uso único · válido por 30 minutos',{exact:true})
   await code.waitFor(wait({}))
   const claim=await code.inputValue()
   assert.match(claim,/^[A-Za-z0-9_-]{43}$/)
-  await click(med,'Ocultar código')
+  const activationLink=invitation.split('\n').find(line=>line.startsWith(portalPath+'#'))
+  assert.equal(activationLink,portalPath+'#primeiro-acesso='+claim)
+  await click(med,'Ocultar mensagem')
   assert.equal(await code.count(),0)
   const external=[]
   portal.on('request',req=>{if(!sameOrigin(req))external.push(new URL(req.url()).origin)})
-  await activate(claim,password)
+  await activate(claim,password,activationLink)
   await portal.locator('.portal-panel article').getByText(/Saldo.*670,00/).waitFor(wait({}))
   for(const width of [320,390,768,1440]){
     await portal.setViewportSize({width,height:844})
@@ -133,6 +152,7 @@ try {
   await ownerSignIn(config.users.owner)
   await portalTab()
   await click(med,'Recuperar acesso')
+  await med.getByText('Ver mensagem',{exact:true}).click()
   await code.waitFor(wait({}))
   const recovery=await code.inputValue()
   await portal.reload()

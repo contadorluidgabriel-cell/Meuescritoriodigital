@@ -54,6 +54,6 @@ const SessionContext=createContext(null)
 function ManagedPortal(props) {
   const session=useContext(SessionContext)
   const request=useCallback((...args)=>requestPortalAdmin('',session,...args),[session])
-  return <PortalV16Management {...props} session={session} request={request} syntheticDocuments/>
+  return <PortalV16Management {...props} session={session} request={request} portalUrl={new URL('./portal/',window.location.href).href} syntheticDocuments/>
 }
 createRoot(document.querySelector('#root')).render(<App/>)

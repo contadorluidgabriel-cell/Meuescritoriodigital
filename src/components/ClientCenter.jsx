@@ -28,7 +28,7 @@ async function requestOfficialPortal(...args) {
  return requestPortalAdmin(portalOrigin,session,...args)
 }
 function OfficialPortalManagement(props) {
- return <PortalV16Management {...props} request={requestOfficialPortal}/>
+ return <PortalV16Management {...props} request={requestOfficialPortal} portalUrl={portalOrigin}/>
 }
 const DefaultPortalManagement=import.meta.env.VITE_MED_PORTAL_V16_ENABLED==='true'
  ? OfficialPortalManagement : ClientPortalDraft

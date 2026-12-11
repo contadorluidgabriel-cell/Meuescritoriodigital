@@ -10,6 +10,8 @@ node homologacao/release/build.mjs /tmp/med-v16-release
 
 A raiz gerada contém `public/`, a função do portal, a configuração da Vercel e as dependências de execução. Ela exclui credenciais e rotas de fixtures. O pacote usa o link da pasta restrita do Google Drive. As rotas de upload e download de PDFs do ambiente local ficam fora do pacote público.
 
+Ao emitir ou recuperar o acesso pela ficha, use **Copiar mensagem para o cliente**. Ela inclui um link de uso único que preenche o código e o endereço para os próximos acessos. O cliente informa o CPF ou CNPJ cadastrado e cria a senha. O código manual fica em **Ver mensagem**.
+
 ## Condições para a liberação
 
 1. Validar a instalação e a reversão de `homologacao/schema.sql`, `runtime-views.sql` e `runtime-role.sql`, nessa ordem em projeto Supabase isolado. A versão de produção foi consultada em modo leitura e não tinha as tabelas V16 nem o papel de execução no momento da preparação. As duas views do schema MED projetam apenas sessões do proprietário autorizado e identidades externas do escritório vinculadas ao portal. Elas evitam alterar políticas do schema gerenciado `auth`. O papel inicial tem `NOLOGIN`; conceder login e segredo apenas no ambiente aprovado. O SQL não cria identidades ou registros de clientes.
