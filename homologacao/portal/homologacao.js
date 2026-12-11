@@ -156,6 +156,7 @@ function financeHeader(panel,records){
     metric.append(node('span',label),node('strong',currency.format(value)))
     metrics.append(metric)
   }
+  if(account.financeReviewCount>0)panel.append(node('p','Algumas cobranças precisam de conferência do escritório e não foram incluídas nos totais. Entre em contato para confirmar os valores.',{className:'finance-review-warning'}))
   panel.append(metrics,node('p','A pagar neste mês: apenas vencimentos ainda não vencidos. Os atrasos estão separados. Cobranças futuras não compõem o valor a pagar neste mês.',{className:'portal-muted'}))
   const tabs=node('nav',null,{className:'finance-tabs'})
   tabs.setAttribute('aria-label','Seções financeiras')
@@ -202,7 +203,7 @@ function financeCard(item){
   const details=node('details',null,{className:'portal-history'})
   details.append(node('summary','Detalhamento da cobrança'))
   for(const [label,value] of [['Valor original',item.total],['Recebido',item.cash],['Descontos',item.discounts],['Acréscimos',item.surcharges],['Saldo restante',item.balance]])if(typeof value==='number')details.append(node('p',label+': '+currency.format(value)))
-  for(const payment of item.payments||[])details.append(node('p','Recebimento: '+date(payment.date)+' · '+currency.format(payment.value)))
+  for(const payment of item.payments||[])details.append(node('p','Recebimento: '+(payment.date?date(payment.date):'Data não informada')+' · '+currency.format(payment.value)))
   entry.append(details)
   const controls=node('div',null,{className:'finance-actions'})
   if(item.invoiceAvailable===true){const c=button('Baixar fatura',()=>download(item.id,c,'invoice'));controls.append(c)}
@@ -347,6 +348,7 @@ function companyHome(){
     }
     control.append(metrics)
     if(item.undated>0)control.append(node('small','Sem vencimento informado: '+currency.format(item.undated)))
+    if(account.financeReviewCount>0)control.append(node('small','Há cobranças que precisam de conferência do escritório.'))
     const next=node('div',null,{className:'company-finance-next'})
     next.append(node('span','Próximo vencimento'),node('strong',item.nextDue?date(item.nextDue):'Sem cobrança futura'))
     if(item.nextFuture)next.append(node('small','Cobrança de mês futuro'))
