@@ -7,8 +7,11 @@ env.TZ='America/Belem'
 env.VITE_MED_PORTAL_V16_ENABLED='false'
 function child(args){return spawn(process.execPath,args,{env,stdio:'inherit',cwd:process.cwd()})}
 async function run(args){const p=child(args);const [code,signal]=await once(p,'exit');if(code!==0)throw Error('Audit command failed: '+args[0]+' ('+(code??signal)+')')}
-await run(['homologacao/node_modules/playwright/cli.js','install','chromium'])
-const server=child(['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4179','--strictPort','--mode','audit'])
+// Sources have already been restored and patched by the production build.
+// A config-free dev server avoids rerunning non-idempotent legacy patch scripts.
+if(process.env.MED_AUDIT_INSTALL_BROWSER!=='false')await run(['homologacao/node_modules/playwright/cli.js','install','chromium'])
+const viteServer="import {createServer} from 'vite'; import react from '@vitejs/plugin-react'; const server=await createServer({configFile:false,envFile:false,mode:'audit',plugins:[react()],server:{host:'127.0.0.1',port:4179,strictPort:true,hmr:false}}); await server.listen();"
+const server=child(['--input-type=module','-e',viteServer])
 try{
  let ready=false
  for(let i=0;i<100;i++){
