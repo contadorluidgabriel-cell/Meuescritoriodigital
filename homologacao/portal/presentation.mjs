@@ -45,23 +45,41 @@ export const portalModules=Object.freeze({company:'Minha Empresa',documents:'Doc
 export function portalNavigation(permissions={}){
  return Object.keys(portalModules).filter(key=>key==='company'||permissions?.[key==='obligations'?'agenda':key]===true)
 }
+
+// General DAS calendar reference, never an individual assessment or payment status.
+// December 2026 checked 2026-12-11 against the RFB agenda:
+// https://www.gov.br/receitafederal/pt-br/assuntos/agenda-tributaria/2026/Dezembro/dia-21-12-2026
+const verifiedDasDates=Object.freeze({'2026-12':'2026-12-21'})
+const shiftMonth=(month,n)=>{const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+n);return d.toISOString().slice(0,7)}
+const taxRegime=client=>client?.type==='PJ'&&['MEI','Simples Nacional'].includes(client.regime)?client.regime:''
+const dasTitle=value=>/^DAS(?:[\s–—-]+(?:MEI|SIMPLES NACIONAL))?$/i.test(String(value||'').trim())
+export function nextTaxReference(account={},today=portalToday()){
+ if(account.permissions?.agenda!==true||!validDay(today))return null
+ const regime=taxRegime(account.client)
+ const events=rows(account.agenda).filter(e=>e&&validDay(e.date)&&e.date>=today&&e.category!=='Financeiro'&&e.key!=='finance'&&!String(e.id||'').startsWith('finance|')&&!['completed','paid','cancelled'].includes(e.status)).sort((a,b)=>a.date.localeCompare(b.date))
+ if(!regime){const next=events[0];return {key:'agenda',label:'Próximos prazos',value:next?.date||'',kind:'date',detail:next?.title||'Nenhum prazo não financeiro publicado',competence:next?.competence||'',reference:next?'published':'none'}}
+ const currentMonth=today.slice(0,7)
+ const regularDate=month=>{
+  if(verifiedDasDates[month])return verifiedDasDates[month]
+  const d=new Date(month+'-20T12:00:00Z')
+  while([0,6].includes(d.getUTCDay()))d.setUTCDate(d.getUTCDate()+1)
+  return d.toISOString().slice(0,10)
+ }
+ const published=events.find(e=>dasTitle(e.title)&&(/^\d{4}-(0[1-9]|1[0-2])$/).test(e.competence||''))
+ if(published)return {key:'agenda',label:'Impostos e tributos',value:published.date,kind:'date',detail:published.title,competence:published.competence,reference:'published'}
+ const month=regularDate(currentMonth)>=today?currentMonth:shiftMonth(currentMonth,1)
+ return {key:'agenda',label:'Impostos e tributos',value:regularDate(month),kind:'date',detail:regime==='MEI'?'DAS-MEI':'DAS — Simples Nacional',competence:shiftMonth(month,-1),reference:verifiedDasDates[month]?'general':'estimate'}
+}
 export function portalHomeSummary(account={},today=portalToday()){
  const p=account.permissions||{},cards=[]
  if(p.finance===true){
   const totals=financeByDueMonth(account.finance,today)
-  cards.push({key:'finance',filter:'current',label:'A pagar neste mês',value:totals.current,kind:'money',detail:'Vencimentos do mês ainda não vencidos'})
-  cards.push({key:'finance',filter:'overdue',label:'Em atraso',value:totals.overdue,kind:'money',detail:'Saldo vencido de todos os meses'})
-  cards.push({key:'finance',filter:totals.nextDue&&totals.nextDue.slice(0,7)>today.slice(0,7)?'future':'current',label:'Próximo vencimento financeiro',value:totals.nextDue,kind:'date',detail:totals.nextDue&&totals.nextDue.slice(0,7)>today.slice(0,7)?'Cobrança de mês futuro':'Próxima cobrança não vencida'})
-  if(totals.undated>0)cards.push({key:'finance',filter:'undated',label:'Sem vencimento informado',value:totals.undated,kind:'money',detail:'Consulte o escritório'})
+  cards.push({key:'finance',filter:'payable',label:'Honorários e serviços contábeis',kind:'finance',current:totals.current,overdue:totals.overdue,undated:totals.undated,nextDue:totals.nextDue,nextFuture:!!totals.nextDue&&totals.nextDue.slice(0,7)>today.slice(0,7)})
  }
  if(p.agenda===true){
-  const next=rows(account.agenda).filter(e=>typeof e.date==='string'&&e.date>=today&&!['completed','paid','cancelled'].includes(e.status)).sort((a,b)=>a.date.localeCompare(b.date))[0]
-  cards.push({key:'agenda',label:'Próximo prazo',value:next?.date||'',kind:'date',detail:next?.title||'Sem prazo futuro disponibilizado'})
-  const open=rows(account.obligations).filter(o=>o.status!=='Concluída').length
-  cards.push({key:'obligations',label:'Obrigações em acompanhamento',value:open,kind:'count',detail:'Somente obrigações publicadas'})
+  const tax=nextTaxReference(account,today);if(tax)cards.push(tax)
+  cards.push({key:'obligations',label:'Obrigações',value:rows(account.obligations).filter(o=>o.status!=='Concluída').length,kind:'count',detail:'Em acompanhamento'})
  }
- if(p.services===true)cards.push({key:'services',label:'Serviços em andamento',value:rows(account.services).filter(s=>!['Concluído','Cancelado'].includes(s.status)).length,kind:'count',detail:'Acompanhe seus serviços'})
- if(p.documents===true)cards.push({key:'documents',label:'Documentos',value:account.driveFolderUrl?'Pasta disponível':rows(account.documents).length?'Arquivos disponíveis':'Consultar',kind:'text',detail:'Arquivos compartilhados'})
- if(p.notices===true)cards.push({key:'notices',label:'Comunicados',value:rows(account.notices).length,kind:'count',detail:'Orientações do escritório'})
+ if(p.services===true)cards.push({key:'services',label:'Serviços e processos',value:rows(account.services).filter(s=>!['Concluído','Cancelado'].includes(s.status)).length,kind:'count',detail:'Em andamento'})
  return cards
 }

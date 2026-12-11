@@ -473,9 +473,11 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   assert(await page.getByRole('button',{name:'Agenda',exact:true}).count()===0,'unauthorized module shown')
   assert(await page.getByRole('heading',{name:'Minha Empresa',exact:true}).isVisible(),'home not default')
   assert(await page.getByText('12.345.678/0001-90',{exact:true}).isVisible(),'CNPJ missing')
-  assert((await page.getByRole('button',{name:'Abrir Financeiro — A pagar neste mês',exact:true}).innerText()).includes('670,00'),'home includes future debt')
-  assert((await page.getByRole('button',{name:'Abrir Financeiro — Em atraso',exact:true}).innerText()).includes('0,00'),'home overdue wrong')
+  assert((await page.locator('.company-finance-metric[data-metric=current]').innerText()).includes('670,00'),'home includes future debt')
+  assert((await page.locator('.company-finance-metric[data-metric=overdue]').innerText()).includes('0,00'),'home overdue wrong')
   assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'obligations without agenda permission')
+  assert(await page.locator('.company-summary-card').count()===2,'redundant shortcuts or finance cards')
+  assert(await page.getByText('Pagamentos ao escritório',{exact:true}).isVisible(),'finance scope missing')
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844})
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 company overflow '+width)
@@ -522,8 +524,15 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
   await page.clock.setFixedTime(new Date('2027-01-01T03:00:00Z'))
   await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
-  assert((await page.getByRole('button',{name:'Abrir Financeiro — A pagar neste mês',exact:true}).innerText()).includes('250,00'),'January rollover wrong')
-  assert((await page.getByRole('button',{name:'Abrir Financeiro — Em atraso',exact:true}).innerText()).includes('670,00'),'December overdue missing')
+  assert((await page.locator('.company-finance-metric[data-metric=current]').innerText()).includes('250,00'),'January rollover wrong')
+  assert((await page.locator('.company-finance-metric[data-metric=overdue]').innerText()).includes('670,00'),'December overdue missing')
+  overview.permissions={agenda:true,finance:true,services:true,documents:true,notices:true};overview.client.regime='Simples Nacional';overview.notices=[];
+  overview.agenda=[{title:'Honorários contábeis',date:'2027-01-15',category:'Financeiro',status:'open'}];
+  await page.reload();await page.getByRole('heading',{name:'Visão geral',exact:true}).waitFor();
+  assert(await page.locator('.company-summary-card').count()===4,'home must have exactly four main blocks');
+  assert((await page.locator('.company-tax-summary').innerText()).includes('20/01/2027'),'DAS confused with office fees');
+  assert((await page.locator('.company-tax-summary').innerText()).includes('Previsão'),'unverified calendar treated as confirmed');
+  assert(await page.locator('.company-notice-link').count()===0,'empty notices shortcut');
   overview.permissions={agenda:true};overview.obligations=[{id:'ob',title:'Obrigação de exemplo',status:'Pendente',due:'2026-12-20',competence:'2026-12'}];overview.agenda=[{title:'Obrigação de exemplo',category:'Obrigação',date:'2026-12-20',status:'unknown'}]
   await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
   assert(await page.getByRole('button',{name:'Financeiro',exact:true}).count()===0,'revoked finance nav shown')

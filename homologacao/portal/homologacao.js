@@ -132,7 +132,7 @@ function financeHeader(panel,records){
   const today=renderedDay||portalToday()
   const totals=financeByDueMonth(records,today)
   const month=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(today+'T12:00:00Z'))
-  panel.append(node('p','Resumo financeiro · '+month,{className:'portal-muted'}))
+  panel.append(node('p','Honorários e serviços contábeis · Pagamentos ao escritório',{className:'portal-finance-scope'}),node('p','Resumo financeiro · '+month,{className:'portal-muted'}))
   const metrics=node('div',null,{className:'portal-metrics'})
   for(const [label,value] of [['A pagar neste mês',totals.current],['Em atraso',totals.overdue],['Próximos meses',totals.future],...(totals.undated>0?[['Sem vencimento informado',totals.undated]]:[])]){
     const metric=node('div',null,{className:'portal-metric'})
@@ -299,15 +299,37 @@ function companyHome(){
  const summary=portalHomeSummary(account,today)
  if(summary.length){
   const section=node('section',null,{className:'company-overview'})
-  section.append(node('h3','Seu escritório em resumo'))
+  section.append(node('h3','Visão geral'))
   const cards=node('div',null,{className:'company-summary-grid'})
   for(const item of summary){
    const control=button('',()=>navigate(item.key,item.filter));control.className='company-summary-card'
-   const top=node('div',null,{className:'company-summary-top'});top.append(glyph(item.key),glyph('arrow'))
-   const value=item.kind==='money'?currency.format(item.value):item.kind==='date'?(item.value?date(item.value):'Sem prazo'):String(item.value)
-   control.append(top,node('span',item.label,{className:'company-summary-label'}),node('strong',value),node('small',item.detail));control.setAttribute('aria-label','Abrir '+labels[item.key]+(item.key==='finance'?' — '+item.label:''));cards.append(control)
+   const top=node('div',null,{className:'company-summary-top'}),header=node('div',null,{className:'company-summary-title'})
+   header.append(glyph(item.key),node('span',item.label));top.append(header,glyph('arrow'));control.append(top)
+   if(item.kind==='finance'){
+    control.classList.add('company-finance-summary');control.append(node('small','Pagamentos ao escritório'))
+    const metrics=node('div',null,{className:'company-finance-metrics'})
+    for(const [label,value,key] of [['A pagar neste mês',item.current,'current'],['Em atraso',item.overdue,'overdue']]){
+     const metric=node('div',null,{className:'company-finance-metric'});metric.dataset.metric=key;metric.append(node('span',label),node('strong',currency.format(value)));metrics.append(metric)
+    }
+    control.append(metrics)
+    if(item.undated>0)control.append(node('small','Sem vencimento informado: '+currency.format(item.undated)))
+    const next=node('div',null,{className:'company-finance-next'})
+    next.append(node('span','Próximo vencimento'),node('strong',item.nextDue?date(item.nextDue):'Sem cobrança futura'))
+    if(item.nextFuture)next.append(node('small','Cobrança de mês futuro'))
+    control.append(next)
+   }else if(item.key==='agenda'){
+    control.classList.add('company-tax-summary')
+    if(item.reference!=='none')control.append(node('small',item.reference==='published'?'Prazo publicado pelo escritório':item.reference==='general'?'Calendário geral · Receita Federal':'Previsão pela regra geral'))
+    control.append(node('strong',item.value?date(item.value):'Sem prazo'),node('span',item.detail,{className:'company-summary-label'}))
+    if(item.competence)control.append(node('small','Competência: '+item.competence.split('-').reverse().join('/')))
+    if(item.reference==='general'||item.reference==='estimate')control.append(node('small','Confirme a guia, feriados e eventuais prorrogações. Não indica débito nem pagamento.'))
+   }else control.append(node('strong',String(item.value)),node('small',item.detail))
+   control.setAttribute('aria-label','Abrir '+labels[item.key]);cards.append(control)
   }
   section.append(cards);wrap.append(section)
+ }
+ if(account.permissions?.notices===true&&Array.isArray(account.notices)&&account.notices.length){
+  const notice=button('',()=>navigate('notices'));notice.className='company-notice-link';notice.append(glyph('notices'),node('span',account.notices.length===1?'1 comunicado disponível':account.notices.length+' comunicados disponíveis'),glyph('arrow'));wrap.append(notice)
  }
  const fields=node('div',null,{className:'company-data-grid'})
  const registration=isPF?[['Nome',c.name]]:[['Razão social',c.name],['Nome fantasia',c.tradeName],['Tributação',c.regime],['Atividade',c.activity]]
