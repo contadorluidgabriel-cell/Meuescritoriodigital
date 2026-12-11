@@ -808,6 +808,44 @@ await check('V16.6.0 PWA registers worker and offline navigation renders no cust
   assert(await page.getByText('Cliente PWA sintético',{exact:true}).count()===0,'offline page leaked name')
  }finally{await context.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
 })
+await check('V16.6.1 theme preference, all modules, reduced motion and responsive layout',async()=>{
+ const context=await browser.newContext({viewport:{width:390,height:844},colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'})
+ const page=await context.newPage();let authenticated=true,requests=0;const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ const data={client:{name:'Empresa visual sintética',type:'PJ',regime:'Simples Nacional'},permissions:{finance:true,agenda:true,documents:true,services:true,notices:true},finance:[{id:'fee',description:'Honorários exemplo',balance:250,total:250,status:'Pendente',due:'2026-12-20',payments:[]}],agenda:[{id:'a',title:'Obrigações de exemplo',date:'2026-12-20',category:'Obrigação'}],services:[{id:'p',title:'Serviço exemplo',status:'Em andamento',progress:50,steps:[]}],notices:[{id:'n',title:'Aviso exemplo',body:'Mensagem de exemplo',important:true}],documents:[],driveDepartments:[{key:'fiscal',label:'Fiscal',description:'Documentos fiscais',url:'https://drive.google.com/drive/folders/EXAMPLE12345'}],obligations:[{id:'ob',title:'Obrigação exemplo',due:'2026-12-20',status:'Pendente',department:'Fiscal'}],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',r=>{requests++;return authenticated?r.fulfill({json:data}):r.fulfill({status:401,json:{error:'Credenciais'}})})
+ await page.route('**/api/portal/logout',r=>{authenticated=false;return r.fulfill({json:{}})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Empresa visual sintética'}).waitFor()
+  const toggle=page.getByRole('button',{name:'Modo escuro',exact:true})
+  assert(await toggle.getAttribute('aria-pressed')==='true','system dark preference not applied')
+  const theme=()=>page.locator('html').getAttribute('data-theme')
+  assert(await theme()==='dark','dark theme missing')
+  const colors=await page.evaluate(()=>({bg:getComputedStyle(document.body).backgroundColor,ink:getComputedStyle(document.body).color,animation:getComputedStyle(document.querySelector('.company-home')).animationName}))
+  assert(colors.bg==='rgb(16, 24, 39)'&&colors.ink==='rgb(238, 243, 250)','theme tokens not applied');assert(colors.animation==='none','reduced motion ignored')
+  for(const mode of ['dark','light']){
+   if(await theme()!==mode)await toggle.click()
+   for(const width of [320,390,768,1440]){
+    await page.setViewportSize({width,height:844})
+    for(const key of ['company','documents','agenda','finance','services','obligations','notices']){
+     const target=page.locator('.portal-module-nav [data-module="'+key+'"]')
+     if(!(await target.isVisible()))await page.getByRole('button',{name:'Mais',exact:true}).click()
+     await target.click()
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+mode+' '+width+' '+key)
+     assert(await page.evaluate(()=>{const el=document.querySelector('.portal-panel')||document.querySelector('.company-card');return getComputedStyle(el).backgroundColor===getComputedStyle(document.documentElement).getPropertyValue('--surface').trim().replace('#fff','rgb(255, 255, 255)')||getComputedStyle(el).backgroundColor===(document.documentElement.dataset.theme==='dark'?'rgb(24, 35, 53)':'rgb(255, 255, 255)')}),'panel background '+mode+' '+key)
+     if(width===390||width===1440)await page.screenshot({path:'audit-screenshots/portal-v1661-'+mode+'-'+width+'-'+key+'.png',fullPage:true,animations:'disabled'})
+    }
+   }
+  }
+  assert(requests===1,'theme/navigation requested private overview')
+  await page.reload();await page.getByRole('heading',{name:'Empresa visual sintética'}).waitFor();assert(await theme()==='light','theme not persisted')
+  await page.getByRole('button',{name:'Sair',exact:true}).click();await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  await toggle.click();assert(await theme()==='dark','login theme unavailable')
+  assert(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='med-portal-theme')),'private persistence introduced')
+  assert(!errors.length,'runtime '+errors.join('; '))
+ }finally{await context.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

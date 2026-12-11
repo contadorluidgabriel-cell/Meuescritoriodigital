@@ -2,6 +2,24 @@ import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visible
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
+// Store only the non-sensitive display preference; never persist account information.
+const themeButton=document.getElementById('theme-toggle')
+const systemTheme=matchMedia('(prefers-color-scheme: dark)')
+const THEME_KEY='med-portal-theme'
+let themeChoice=''
+try{const saved=localStorage.getItem(THEME_KEY);if(['light','dark'].includes(saved))themeChoice=saved}catch{}
+function applyTheme(){
+ const dark=(themeChoice|| (systemTheme.matches?'dark':'light'))==='dark'
+ document.documentElement.dataset.theme=dark?'dark':'light'
+ themeButton?.setAttribute('aria-pressed',String(dark))
+ themeButton?.setAttribute('title',dark?'Alternar para modo claro':'Alternar para modo escuro')
+ const path=themeButton?.querySelector('path')
+ if(path)path.setAttribute('d',dark?'M12 4v2m0 12v2M4 12h2m12 0h2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z':'M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z')
+}
+applyTheme()
+themeButton?.addEventListener('click',()=>{themeChoice=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem(THEME_KEY,themeChoice)}catch{}applyTheme()})
+systemTheme.addEventListener?.('change',()=>{if(!themeChoice)applyTheme()})
+window.addEventListener('storage',e=>{if(e.key===THEME_KEY||e.key===null){themeChoice=['light','dark'].includes(e.newValue)?e.newValue:'';applyTheme()}})
 const labels=portalModules
 const categories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
 const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
