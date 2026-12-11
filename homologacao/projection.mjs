@@ -1,4 +1,5 @@
-import {directPreviewProcesses, previewFinance, previewService} from '../src/lib/portalAdminPreview.js'
+import {financePortalData} from './finance-portal.mjs'
+import {directPreviewProcesses, previewService} from '../src/lib/portalAdminPreview.js'
 import {directObligationChoices, preparationAgenda, preparationReminders, requestCategories} from '../src/lib/portalPreparation.js'
 
 import {clientDriveLink} from './drive-documents.mjs'
@@ -22,7 +23,8 @@ export function project(account, data, publications, requests) {
   const clientId = account.client_id
   const permissions = permissionsFor(account.permissions)
   const sources = eligibleSources(payload, clientId)
-  const finance = permissions.finance ? previewFinance(payload.med_financeiro, clientId, day()) : []
+  const financial = financePortalData(account,data,day())
+  const {finance}=financial
   const active = kind => publications.filter(p => p.kind === kind)
   const services = permissions.services ? active('services').flatMap(p => {
     const item = previewService(sources.services.find(s => String(s.id) === p.source_id), p)
@@ -36,7 +38,7 @@ export function project(account, data, publications, requests) {
   return {
     client:{name:text(client.razao || client.nome || client.fantasia, 200) || 'Cliente'},
     permissions,
-    finance,
+    ...financial,
     services,
     agenda,
     reminders:permissions.agenda && permissions.notices ? preparationReminders(agenda,day()) : [],

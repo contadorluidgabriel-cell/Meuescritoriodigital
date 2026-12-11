@@ -461,9 +461,9 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
  page.on('pageerror',e=>errors.push(e.message))
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})
  const overview={client:{name:'Cliente sintético'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
-  {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,payments:[{date:'2026-12-03',value:130}]},
-  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,payments:[]}
- ],services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',agenda:[],notices:[],requests:[],reminders:[]}
+  {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,id:'f1',invoiceAvailable:true,payments:[{date:'2026-12-03',value:130}]},
+  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]}
+ ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',agenda:[],notices:[],requests:[],reminders:[]}
  await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
  try{
   await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
@@ -474,7 +474,16 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 finance overflow '+width)
    await page.screenshot({path:'audit-screenshots/v16-portal-finance-'+width+'.png',fullPage:true})
   }
+  await page.getByText('Pagar via PIX',{exact:true}).click()
+  await page.getByRole('button',{name:'Copiar chave PIX'}).waitFor()
+  await page.getByRole('button',{name:'Histórico',exact:true}).click()
+  await page.getByText('20/11/2026 · R$ 150,00',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Serviços contratados',exact:true}).click()
+  await page.getByText('Mensal · R$ 250,00',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Cobranças',exact:true}).click()
   await page.getByLabel('Situação',{exact:true}).selectOption('Quitado')
+  assert(await page.getByText('Pagar via PIX',{exact:true}).count()===0,'PIX shown on paid charge')
+  await page.getByRole('button',{name:'Baixar recibo',exact:true}).waitFor()
   await page.getByRole('heading',{name:'Serviço avulso',exact:true}).waitFor()
   assert(await page.getByRole('heading',{name:'Honorários contábeis',exact:true}).count()===0,'status filter not applied')
   await page.getByLabel('Competência',{exact:true}).selectOption('2026-12')

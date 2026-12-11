@@ -88,3 +88,12 @@ test('produção e Preview exigem habilitação distinta e projeto Supabase sepa
   assert.equal(configuration(verified).backend.databaseCa,rootCertificates[0])
   assert.throws(()=>configuration({...verified,MED_PORTAL_DATABASE_URL:verified.MED_PORTAL_DATABASE_URL+'&sslmode=disable'}))
 })
+
+import {PortalError} from '../backend.mjs'
+test('PDF financeiro exige POST, origem e sessão; resposta privada',async t=>{
+ const call=await serverTest(t,{client:(session,route,body)=>{assert.equal(route,'finance-document');if(session!=='sessao-ficticia'||body.id!=='a1')throw new PortalError(403,'Indisponível');return Buffer.from('%PDF-1.4 teste')}})
+ const body={id:'a1',type:'invoice'}
+ assert.equal((await call('finance-document',body,{from:'https://outro.invalid'})).status,403)
+ assert.equal((await call('finance-document',body)).status,403)
+ const r=await call('finance-document',body,{cookie:'__Host-med_portal=sessao-ficticia'});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/pdf');assert.equal(r.headers.get('cache-control'),'no-store');assert.match(await r.text(),/^%PDF/)
+})

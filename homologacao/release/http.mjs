@@ -2,7 +2,7 @@ import {isIP} from 'node:net'
 import {cookie,PortalError,ttl} from '../backend.mjs'
 
 const prefix='/api/portal/'
-const clientRoutes=new Set(['login','activate','logout','request'])
+const clientRoutes=new Set(['login','activate','logout','request','finance-document'])
 const adminRoutes=new Set(['owner','admin'])
 const actions=new Set(['status','issue','recover','revoke','permissions','publish','unpublish','request-status'])
 const fail=(status,error)=>({status,value:{error}})
@@ -80,6 +80,11 @@ export function createPortalHandler({portalOrigin,medOrigin,backend,clientIp}) {
         if(typeof address!=='string' || !isIP(address))throw new PortalError(503,'Serviço indisponível.')
         setCookie(res,await backend.authenticate(route,body,address),ttl)
         send(res,200,{})
+      } else if(route==='finance-document'){
+        const pdf=await backend.client(session,route,body)
+        if(!Buffer.isBuffer(pdf))throw new PortalError(403,'Documento indisponível.')
+        res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+(body.type==='receipt'?'recibo':'fatura')+'.pdf"'})
+        res.end(pdf)
       } else if(route==='logout'){
         await backend.logout(session)
         setCookie(res,'',0)

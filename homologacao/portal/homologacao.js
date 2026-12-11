@@ -9,7 +9,7 @@ const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem da
 let account=null
 let selected=null
 let refreshId=0
-let financeStatus='all',financePeriod='all'
+let financeStatus='all',financePeriod='all',financeTab='charges'
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -38,7 +38,7 @@ async function api(route,body) {
     const error=await response.json()
     throw Object.assign(Error(error.error),{status:response.status})
   }
-  return route==='document'?response.blob():response.json()
+  return ['document','finance-document'].includes(route)?response.blob():response.json()
 }
 
 function signIn(mode='login',activationCode='') {
@@ -46,6 +46,7 @@ function signIn(mode='login',activationCode='') {
   selected=null
   financeStatus='all'
   financePeriod='all'
+  financeTab='charges'
   logout.hidden=true
   const form=node('form',null,{className:'login-card'})
   form.append(node('h1',mode==='login'?'Entrar no portal':mode==='activate'?'Definir senha':'Recuperar acesso'))
@@ -88,11 +89,11 @@ function article(title,...lines) {
   el.append(node('h3',title),...lines.filter(Boolean).map(line=>node('p',line)))
   return el
 }
-async function download(id,control) {
+async function download(id,control,type) {
   control.disabled=true
   try {
-    const url=URL.createObjectURL(await api('document',{id}))
-    const link=node('a',null,{href:url,download:'documento.pdf'})
+    const url=URL.createObjectURL(await api(type?'finance-document':'document',type?{id,type}:{id}))
+    const link=node('a',null,{href:url,download:type==='receipt'?'recibo.pdf':type==='invoice'?'fatura.pdf':'documento.pdf'})
     link.click()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
   } catch(error) {
@@ -132,9 +133,17 @@ function financeHeader(panel,records){
     metrics.append(metric)
   }
   panel.append(metrics)
+  const tabs=node('nav',null,{className:'finance-tabs'})
+  tabs.setAttribute('aria-label','Seções financeiras')
+  for(const [key,label] of [['charges','Cobranças'],['history','Histórico'],['contract','Serviços contratados']]){
+    const control=button(label,()=>{financeTab=key;render();root.querySelector('.finance-tabs [aria-pressed=true]')?.focus()})
+    control.setAttribute('aria-pressed',String(financeTab===key));tabs.append(control)
+  }
+  panel.append(tabs)
+  if(financeTab!=='charges')return
   const filters=node('div',null,{className:'portal-filters'})
   const status=node('select')
-  for(const [value,label] of [['all','Todas'],['open','Em aberto'],['overdue','Vencidas'],['Quitado','Quitadas'],['Cancelado','Canceladas']])status.append(node('option',label,{value}))
+  for(const [value,label] of [['all','Todas'],['open','Em aberto'],['overdue','Vencidas'],['Quitado','Pagas'],['Cancelado','Canceladas']])status.append(node('option',label,{value}))
   status.value=financeStatus
   const period=node('select')
   period.append(node('option','Todas',{value:'all'}))
@@ -145,6 +154,56 @@ function financeHeader(panel,records){
   period.addEventListener('change',()=>{financePeriod=period.value;render();root.querySelectorAll('.portal-filters select')[1]?.focus()})
   filters.append(field('Situação',status),field('Competência',period))
   panel.append(filters)
+}
+function financeStatusLabel(item){
+  if(item.status==='Cancelado')return 'Cancelada'
+  if(item.status==='Quitado')return 'Paga'
+  if(item.status==='Parcial')return item.overdue?'Pagamento parcial · Em atraso':'Pagamento parcial'
+  return item.overdue?'Em atraso':'Aguardando pagamento'
+}
+function financeCard(item){
+  const entry=node('article',null,{className:'finance-charge'})
+  const heading=node('div',null,{className:'finance-charge-heading'})
+  const status=node('span',financeStatusLabel(item),{className:'finance-state '+(item.status==='Quitado'?'paid':item.status==='Cancelado'?'neutral':item.overdue?'late':'pending')})
+  heading.append(node('h3',item.description),status)
+  entry.append(heading,node('p',(item.competence?'Competência: '+item.competence.split('-').reverse().join('/')+' · ':'')+'Vencimento: '+date(item.due),{className:'portal-muted'}))
+  const amount=node('div',null,{className:'finance-amount'})
+  amount.append(node('span',item.status==='Quitado'?'Total pago':item.status==='Cancelado'?'Valor cancelado':'Saldo a pagar'),node('strong',currency.format(item.status==='Quitado'?item.cash:item.status==='Cancelado'?item.total:item.balance)))
+  entry.append(amount)
+  const details=node('details',null,{className:'portal-history'})
+  details.append(node('summary','Detalhamento da cobrança'))
+  for(const [label,value] of [['Valor original',item.total],['Recebido',item.cash],['Descontos',item.discounts],['Acréscimos',item.surcharges],['Saldo restante',item.balance]])if(typeof value==='number')details.append(node('p',label+': '+currency.format(value)))
+  for(const payment of item.payments||[])details.append(node('p','Recebimento: '+date(payment.date)+' · '+currency.format(payment.value)))
+  entry.append(details)
+  const controls=node('div',null,{className:'finance-actions'})
+  if(item.invoiceAvailable===true){const c=button('Baixar fatura',()=>download(item.id,c,'invoice'));controls.append(c)}
+  if(item.receiptAvailable===true){const c=button('Baixar recibo',()=>download(item.id,c,'receipt'));controls.append(c)}
+  if(controls.children.length)entry.append(controls)
+  const pix=account.financePix
+  if(item.balance>0&&item.status!=='Cancelado'&&item.status!=='Quitado'&&pix?.key){
+    const pay=node('details',null,{className:'finance-pix'})
+    pay.append(node('summary','Pagar via PIX'),node('p','Chave e-mail: '+pix.key),node('p','Beneficiário: '+pix.name),node('p','Instituição: '+pix.bank))
+    const copy=button('Copiar chave PIX',async()=>{try{await navigator.clipboard.writeText(pix.key);say('Chave PIX copiada.')}catch{say('Não foi possível copiar. Selecione a chave PIX e copie manualmente.')}})
+    copy.className='finance-copy'
+    pay.append(copy,node('p','Confira o beneficiário antes de pagar. A baixa é realizada pelo escritório no MED.',{className:'portal-muted'}))
+    entry.append(pay)
+  }
+  return entry
+}
+function financeExtras(panel,records){
+  if(financeTab==='history'){
+    const payments=records.flatMap(c=>(c.payments||[]).map(p=>({charge:c,payment:p}))).sort((a,b)=>String(b.payment.date).localeCompare(String(a.payment.date)))
+    if(!payments.length)panel.append(node('p','Nenhum pagamento registrado.'))
+    for(const {charge:c,payment:p} of payments){
+      const entry=article(c.description,date(p.date)+' · '+currency.format(p.value),'Situação da cobrança: '+financeStatusLabel(c))
+      if(c.receiptAvailable===true){const control=button('Baixar recibo da cobrança',()=>download(c.id,control,'receipt'));entry.append(control)}
+      panel.append(entry)
+    }
+  }else if(financeTab==='contract'){
+    const c=account.financeContract
+    if(c)panel.append(article(c.description,c.periodicity+' · '+currency.format(c.value),'Conforme cadastro do escritório.'))
+    else panel.append(node('p','Nenhum serviço recorrente informado no cadastro.'))
+  }
 }
 function render() {
   logout.hidden=false
@@ -166,19 +225,11 @@ function render() {
   panel.append(node('h2',labels[selected]))
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
-  const visible=selected==='finance'?visibleFinance(records,financeStatus,financePeriod):records
+  const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod):[]):records
+  if(selected==='finance'&&financeTab!=='charges')financeExtras(panel,records)
   for(const item of visible) {
     if(selected==='finance') {
-      const entry=article(item.description,item.status+' · Vencimento: '+date(item.due),
-        'Cobrança '+currency.format(item.total)+' · Recebido '+currency.format(item.cash)+' · Saldo '+currency.format(item.balance))
-      if(item.competence)entry.append(node('p','Competência: '+item.competence.split('-').reverse().join('/'),{className:'portal-muted'}))
-      if(Array.isArray(item.payments)&&item.payments.length){
-        const history=node('details',null,{className:'portal-history'})
-        history.append(node('summary','Histórico de recebimentos ('+item.payments.length+')'))
-        for(const p of item.payments)history.append(node('p',date(p.date)+' · '+currency.format(p.value)))
-        entry.append(history)
-      }
-      panel.append(entry)
+      panel.append(financeCard(item))
     } else if(selected==='services'){
       const progress=serviceProgress(item.progress)
       const entry=article(item.title,item.status+(progress===null?'':' · '+progress+'%'),item.description)
@@ -210,7 +261,7 @@ function render() {
       node('p','Se o Google solicitar acesso, confirme a conta utilizada e fale com seu contador.',{className:'portal-drive-help'}))
     panel.insertBefore(folderCard,panel.children[1]||null)
   }
-  if(!visible.length && !folderLink) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':selected==='finance'&&records.length?'Nenhuma cobrança corresponde aos filtros.':'Nenhum registro disponível.'))
+  if(!visible.length && !folderLink && (selected!=='finance'||financeTab==='charges')) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':selected==='finance'&&records.length?'Nenhuma cobrança corresponde aos filtros.':'Nenhum registro disponível.'))
   if(selected==='notices' && account.reminders.length){
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))

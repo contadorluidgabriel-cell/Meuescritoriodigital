@@ -3,6 +3,8 @@ import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
 import {releaseMetadata} from '../../scripts/release-metadata.mjs'
+import {applyFinancePdfPolishV2} from '../../scripts/patch-finance-pdf-polish-v2.mjs'
+import {applyInvoicePrintV3} from '../../scripts/patch-invoice-print-v3.mjs'
 
 const repository=fileURLToPath(new URL('../../',import.meta.url))
 if(!process.argv[2])throw Error('Informe um diretório novo para o pacote.')
@@ -34,6 +36,9 @@ const homolog=JSON.parse(read('homologacao/package.json'))
 json('public/release.json',releaseMetadata('portal-cliente'))
 json('package.json',{name:'med-portal-release',version:app.version,private:true,type:'module',engines:{node:'24.x'},
   dependencies:{pg:homolog.dependencies.pg,'@supabase/supabase-js':app.dependencies['@supabase/supabase-js']}})
+// Match the MED invoice layout in a clean release checkout.
+applyFinancePdfPolishV2(repository)
+applyInvoicePrintV3(repository)
 await build({entryPoints:[resolve(repository,'homologacao/release/vercel.mjs')],outfile:resolve(out,'api/portal/[route].mjs'),
   bundle:true,format:'esm',platform:'node',target:'node24',packages:'external',logLevel:'warning'})
 console.log('Pacote do portal preparado com acesso fechado por padrão.')

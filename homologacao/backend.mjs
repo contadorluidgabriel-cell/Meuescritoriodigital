@@ -4,6 +4,7 @@ import pg from 'pg'
 import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPortalIdentity,
   updatePortalPassword, verifyPortalPassword} from '../supabase/functions/_shared/portal-credentials.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
+import {financePortalDocument} from './finance-portal.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
 
 export const bucket = 'portal-v16-homologacao'
@@ -309,6 +310,11 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           publication.kind!=='documents' || !publication.source_id.startsWith('drive:'))
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
         return project(current,data,publications,requests)
+      }
+      if (operation==='finance-document') {
+        const pdf=financePortalDocument(current,data,body,new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem'}).format(new Date()))
+        if(!pdf)throw denied()
+        return pdf
       }
       if (operation==='request' && current.permissions.requests===true) {
         const title=text(body.title),message=text(body.body,1500)

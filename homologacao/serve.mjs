@@ -104,7 +104,7 @@ const server=createHttpServer(async(req,res)=>{
       send(res,{})
     } else if (route==='request') {
       send(res,await backend.client(session(req),route,body),201)
-    } else if (route==='document') {
+    } else if (route==='document' || route==='finance-document') {
       const pdf=await backend.client(session(req),route,body)
       res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="documento.pdf"',
         'Content-Security-Policy':"default-src 'none'; sandbox"})
