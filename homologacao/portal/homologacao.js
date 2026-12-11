@@ -1,7 +1,8 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel,portalSections,portalContactChannels,portalHelpTopics} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal,portalHomeLayout,portalConsultationLabel,portalSections,portalContactChannels,portalHelpTopics,portalUtilitySections,portalNotifications} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
+const bell=document.getElementById('notifications-toggle'),profile=document.getElementById('account-toggle')
 // Store only the non-sensitive display preference; never persist account information.
 const themeButton=document.getElementById('theme-toggle')
 const systemTheme=matchMedia('(prefers-color-scheme: dark)')
@@ -20,7 +21,7 @@ applyTheme()
 themeButton?.addEventListener('click',()=>{themeChoice=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem(THEME_KEY,themeChoice)}catch{}applyTheme()})
 systemTheme.addEventListener?.('change',()=>{if(!themeChoice)applyTheme()})
 window.addEventListener('storage',e=>{if(e.key===THEME_KEY||e.key===null){themeChoice=['light','dark'].includes(e.newValue)?e.newValue:'';applyTheme()}})
-const labels=Object.freeze({...portalModules,help:'Ajuda e Contato'})
+const labels=Object.freeze({...portalModules,help:'Ajuda e Contato',notifications:'Notificações',account:'Minha conta'})
 const categories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
 const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem data'
@@ -31,7 +32,7 @@ let moreOpen=false
 let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
 const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
 const monotonicNow=()=>performance.now()
-function invalidateOverview(){lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
+function invalidateOverview(){if(bell)bell.hidden=true;if(profile)profile.hidden=true;lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25
@@ -290,10 +291,10 @@ function glyph(key){
  path.setAttribute('d',iconPaths[key]||iconPaths.arrow);svg.append(path);return svg
 }
 async function navigate(key,filter){
- if(loggingOut||!account||!portalSections(account.permissions).includes(key))return
+ if(loggingOut||!account||!portalUtilitySections(account.permissions).includes(key))return
  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
  if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges';financeLimit=25}
- if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
+ if(key==='agenda'&&typeof filter==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(filter)){agendaMonth=filter.slice(0,7);agendaDay=filter;agendaCategory='all';agendaLimit=AGENDA_PAGE_SIZE}else if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
  selected=key;moreOpen=false;say();render()
  root.querySelector('.portal-panel h2, .company-title')?.focus({preventScroll:true})
  // Render the last authorized response now; a single background request renews authorization.
@@ -614,6 +615,46 @@ function renderNotices(panel){
  if(Array.isArray(account.reminders)&&account.reminders.length){wrap.append(node('h3','Lembretes de prazos'));for(const item of account.reminders.slice(0,30))wrap.append(article(item.title,item.when+' · '+date(item.date),item.message))}
  panel.append(wrap)
 }
+function updateAttentionHeader(){
+ if(!account||!bell||!profile)return
+ const count=portalNotifications(account,renderedDay||portalToday()).length
+ bell.hidden=false;profile.hidden=false
+ bell.querySelector('span').textContent=count>99?'99+':count?String(count):''
+ bell.setAttribute('aria-label',count?'Notificações: '+count+' avisos atuais':'Notificações')
+}
+bell?.addEventListener('click',()=>navigate('notifications'))
+profile?.addEventListener('click',()=>navigate('account'))
+function renderNotifications(panel){
+ const wrap=node('section',null,{className:'portal-attention-center'}),items=portalNotifications(account,renderedDay||portalToday())
+ wrap.append(node('p','Avisos atuais dos módulos habilitados. Lembretes aparecem nos cinco dias anteriores e no dia do vencimento. Não são mensagens push.',{className:'portal-muted'}))
+ if(!items.length)wrap.append(node('p','Nenhum aviso atual.',{className:'portal-muted'}))
+ for(const item of items.slice(0,100)){
+  const card=node('article',null,{className:'portal-attention-item'}),icon=node('div',null,{className:'portal-attention-icon'});icon.append(glyph(item.module))
+  const content=node('div',null,{className:'portal-attention-copy'});content.append(node('h3',item.title),node('p',item.detail))
+  if(item.date)content.append(node('small',date(item.date),{className:'portal-muted'}))
+  const action=button('Abrir '+labels[item.module],()=>{
+   if(item.module==='notices'){noticeFilter='unread';noticeLimit=20}
+   if(item.module==='finance'&&item.id.startsWith('payment|')){financeTab='history';historyPeriod='all';historyLimit=25;navigate('finance');return}
+   navigate(item.module,item.module==='agenda'?item.date:item.module==='finance'?'open':undefined)
+  });action.className='portal-attention-action'
+  content.append(action);card.append(icon,content);wrap.append(card)
+ }
+ if(items.length>100)wrap.append(node('p','Mostrando os 100 avisos prioritários. Consulte os módulos para os demais registros.',{className:'portal-muted'}))
+ panel.append(wrap)
+}
+function renderAccount(panel){
+ const wrap=node('section',null,{className:'portal-account-settings'})
+ wrap.append(node('p','Aparência e segurança do seu acesso.',{className:'portal-muted'}))
+ const appearance=node('section',null,{className:'portal-settings-card'});appearance.append(node('h3','Aparência'))
+ const select=node('select')
+ for(const [value,label] of [['','Seguir o dispositivo'],['light','Modo claro'],['dark','Modo escuro']])select.append(node('option',label,{value}))
+ select.value=themeChoice
+ select.addEventListener('change',()=>{themeChoice=select.value;try{if(themeChoice)localStorage.setItem(THEME_KEY,themeChoice);else localStorage.removeItem(THEME_KEY)}catch{}applyTheme()})
+ appearance.append(field('Tema do Portal',select))
+ const security=node('section',null,{className:'portal-settings-card'});security.append(node('h3','Segurança'),node('p','Para redefinir a senha ou revogar outros acessos, solicite ao escritório. Não envie senhas ou códigos por mensagem.',{className:'portal-muted'}),button('Solicitar orientação de acesso',()=>navigate('help')))
+ const session=node('section',null,{className:'portal-settings-card'});session.append(node('h3','Sessão atual'),node('p','Encerre o acesso neste dispositivo.',{className:'portal-muted'}),button('Encerrar minha sessão',()=>logout.click()))
+ wrap.append(appearance,security,session);panel.append(wrap)
+}
 function renderHelp(panel){
  const wrap=node('section',null,{className:'portal-help-center'})
  wrap.append(node('p','Encontre orientações sobre o Portal e os canais oficiais do escritório.',{className:'portal-muted'}))
@@ -644,7 +685,8 @@ function render() {
   renderedDay=portalToday()
   document.body.classList.add('portal-signed-in')
   const modules=portalSections(account.permissions)
-  if(!modules.includes(selected))selected='company'
+  if(!portalUtilitySections(account.permissions).includes(selected))selected='company'
+  updateAttentionHeader()
   const shell=node('div',null,{className:'portal-shell'})
   const nav=portalNav(modules)
   shell.append(nav)
@@ -658,6 +700,8 @@ function render() {
   if(selected==='obligations'){renderObligations(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='notices'){renderNotices(panel);shell.append(panel);root.replaceChildren(shell);return}
   if(selected==='help'){renderHelp(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='notifications'){renderNotifications(panel);shell.append(panel);root.replaceChildren(shell);return}
+  if(selected==='account'){renderAccount(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
   const visible=selected==='finance'?(financeTab==='charges'?sortedFinance(records,financeStatus,financePeriod,renderedDay):[]):records
@@ -720,7 +764,7 @@ function refresh(focus=false) {
       account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
       // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
       if(changed)render()
-      else updateConsultationLabel()
+      else {updateConsultationLabel();updateAttentionHeader()}
       if(focus)root.focus()
     } catch(error) {
       if(id!==refreshId||loggingOut)return

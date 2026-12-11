@@ -207,3 +207,33 @@ const helpTopics=Object.freeze([
 export function portalHelpTopics(permissions={}){
  return helpTopics.filter(t=>t.key==='public'||t.key==='company'||permissions?.[t.key]===true).map(t=>({...t}))
 }
+
+// Authorized current alerts. No invented event history or automatic payment status.
+export const portalUtilitySections=permissions=>[...portalSections(permissions),'notifications','account']
+const civilDays=(a,b)=>validDay(a)&&validDay(b)?Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/86400000):NaN
+export function portalNotifications(account={},today=portalToday()){
+ if(!validDay(today))return []
+ const p=account.permissions||{},items=[],seen=new Set()
+ const add=(id,module,title,detail,priority=0,date='')=>{if(!id||seen.has(id))return;seen.add(id);items.push({id,module,title,detail,priority,date})}
+ const interval=days=>days===0?'hoje':days===1?'amanhã':'em '+days+' dias'
+ const deadline=due=>{const days=civilDays(due,today);return days>=0&&days<=5?days:null}
+ if(p.finance===true)for(const c of rows(account.finance)){
+  if(!c?.id||c.officeReceiver!==true)continue
+  const timing=financeTiming(c,today),days=deadline(c.due)
+  if(timing!=='settled'&&timing!=='undated'&&days!==null)add('finance|'+c.id+'|'+c.due,'finance',c.description||'Cobrança de serviços','Vencimento '+interval(days)+'. Consulte a cobrança no Financeiro.',days===0?90:50,c.due)
+  const dates=rows(c.payments).filter(x=>x&&cents(x.value)>0&&validDay(x.date)&&civilDays(today,x.date)>=0&&civilDays(today,x.date)<=7).map(x=>x.date).sort()
+  if(c.status==='Quitado'&&dates.length&&rows(c.payments).every(x=>validDay(x?.date)&&x.date<=today))add('payment|'+c.id+'|'+dates.at(-1),'finance','Pagamento registrado pelo escritório','Cobrança quitada no MED. Consulte seu histórico.',35,dates.at(-1))
+ }
+ if(p.agenda===true){
+  const month=today.slice(0,7)
+  for(const m of [month,shiftMonth(month,1)])for(const event of agendaMonthEvents(account,m,today)){
+   if(event.kind==='finance'||event.status.startsWith('Concluída')||event.status.startsWith('Obrigação concluída'))continue
+   const days=deadline(event.date);if(days===null)continue
+   const reference=event.reference==='estimate'?'Previsão de vencimento ':event.reference==='general'?'Calendário geral: vencimento ':'Prazo publicado: '
+   add('agenda|'+event.id+'|'+event.date,'agenda',event.title,reference+interval(days)+'.'+(event.kind==='tax'?' Confirme a guia; pagamento não informado.':' Consulte a Agenda.'),days===0?95:60,event.date)
+  }
+ }
+ if(p.notices===true)for(const n of rows(account.notices))if(n?.id&&n.canConfirm===true&&!n.readAt)add('notice|'+n.id,'notices',n.title||'Comunicado do escritório','Comunicado aguardando confirmação de leitura.',n.important?100:70,n.date||'')
+ if(p.services===true)for(const item of portalServiceList(account,'active'))if(item.id&&item.status==='Aguardando cliente')add('service|'+item.id,'services',item.title,'O escritório aguarda informações suas. Consulte o serviço.',80)
+ return items.sort((a,b)=>b.priority-a.priority||String(a.date).localeCompare(String(b.date))||a.id.localeCompare(b.id))
+}
