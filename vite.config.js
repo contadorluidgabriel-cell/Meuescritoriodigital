@@ -199,7 +199,7 @@ function releaseChromeVersion() {
     name: 'med-release-chrome-version',
     enforce: 'pre',
     transform(source, id) {
-      if (!id.replaceAll('\\\\','/').split('?')[0].endsWith('/src/components/AppChrome.jsx')) return null
+      if (!id.replaceAll('\\','/').split('?')[0].endsWith('/src/components/AppChrome.jsx')) return null
       const label = /\{identity\.system\}\s*·\s*V\d+(?:\.\d+)+(?:-hotfix\.\d+)?/
       if (!label.test(source)) throw new Error('MED release label not found in AppChrome')
       return source.replace(label, () => '{identity.system} · V' + releaseVersion)
