@@ -5,7 +5,7 @@
     }
   },
   "installCommand": "node scripts/restore-lockfile.mjs && npx -y pnpm@11.19.0 install --frozen-lockfile",
-  "buildCommand": "npx -y pnpm@11.19.0 build && npx -y pnpm@11.19.0 test && npm ci --prefix homologacao && node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs homologacao/release/http.test.mjs homologacao/release/package.test.mjs",
+  "buildCommand": "npx -y pnpm@11.19.0 build && npx -y pnpm@11.19.0 test && npm ci --prefix homologacao && node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs homologacao/release/*.test.mjs && node audit/run-browser.mjs",
   "outputDirectory": "dist",
   "framework": "vite",
   "headers": [
