@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react'
+import PortalDriveFolders from './PortalDriveFolders.jsx'
 
 const labels={finance:'Financeiro',services:'Serviços',agenda:'Agenda',notices:'Comunicados',documents:'Documentos',requests:'Solicitações'}
 const states={none:'Sem vínculo',pending:'Aguardando definição de senha',active:'Acesso ativo',revoked:'Revogado'}
@@ -24,7 +25,7 @@ async function uploadDocument(session,clientId,file) {
 export default function PortalV16Management(props) {
   return <PortalV16ClientManagement key={String(props.client.id)+':'+String(props.session?.user?.id||'owner')} {...props}/>
 }
-function PortalV16ClientManagement({client,session,request,portalUrl,syntheticDocuments=false}) {
+function PortalV16ClientManagement({client,session,request,portalUrl,update,syntheticDocuments=false}) {
   const [data,setData]=useState(null)
   const [permissions,setPermissions]=useState({})
   const [claim,setClaim]=useState('')
@@ -133,6 +134,7 @@ function PortalV16ClientManagement({client,session,request,portalUrl,syntheticDo
       {!loading && ['active','pending'].includes(data?.state) && <button disabled={busy} onClick={()=>perform('revoke')}>Revogar acesso</button>}
     </div>
     <p role="status">{status}</p>
+    {!loading&&data?.eligible&&typeof update==='function'&&client.status==='Ativo'?<PortalDriveFolders key={client.id} client={client} update={update} enabled={data.permissions?.documents===true}/>:null}
     {invitation && <div className="notice">
       <button type="button" onClick={copyInvitation}>Copiar mensagem para o cliente</button>
       <details>

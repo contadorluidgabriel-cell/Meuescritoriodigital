@@ -381,18 +381,27 @@ function render() {
       panel.append(article(item.title,item.status?item.category+' · '+item.status:'',item.body))
     }
   }
-  const folderLink=selected==='documents' && account.driveFolderUrl
-  if(folderLink){
-    const folderCard=node('div',null,{className:'portal-drive-card'})
-    folderCard.append(node('h3','Sua pasta de documentos'),
-      node('p','Use a conta Google que recebeu o compartilhamento do contador.'),
-      node('a','Abrir minha pasta no Google Drive',{
-        href:folderLink,target:'_blank',rel:'noopener noreferrer',className:'portal-drive-link',
-      }),
-      node('p','Se o Google solicitar acesso, confirme a conta utilizada e fale com seu contador.',{className:'portal-drive-help'}))
-    panel.insertBefore(folderCard,panel.children[1]||null)
+  const folderLink=selected==='documents'&&account.driveFolderUrl
+  const folders=selected==='documents'&&Array.isArray(account.driveDepartments)?account.driveDepartments.filter(d=>d&&typeof d.url==='string'&&/^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{10,128}$/.test(d.url)&&['societario','fiscal','pessoal','contabil','administrativo'].includes(d.key)):[]
+  if(selected==='documents'&&(folderLink||folders.length)){
+    const section=node('section',null,{className:'portal-documents-center'})
+    section.append(node('p','Acesse os documentos da sua empresa por departamento. Use a conta Google autorizada pelo escritório.',{className:'portal-muted'}))
+    const grid=node('div',null,{className:'portal-documents-grid'})
+    const icons={societario:'company',fiscal:'documents',pessoal:'services',contabil:'finance',administrativo:'documents'}
+    for(const d of folders){
+      const card=node('a',null,{href:d.url,target:'_blank',rel:'noopener noreferrer',className:'portal-department-card'})
+      const head=node('div',null,{className:'portal-department-icon'});head.append(glyph(icons[d.key]))
+      card.append(head,node('strong',d.label),node('span',d.description),node('small','Abrir pasta no Google Drive'));card.setAttribute('aria-label','Abrir pasta '+d.label);grid.append(card)
+    }
+    if(folders.length)section.append(grid)
+    if(folderLink&&/^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{10,128}$/.test(folderLink)){
+      const rootLink=node('a',null,{href:folderLink,target:'_blank',rel:'noopener noreferrer',className:'portal-documents-root'})
+      rootLink.append(glyph('documents'),node('span','Abrir minha pasta no Google Drive'),glyph('arrow'));section.append(rootLink)
+    }
+    section.append(node('p','O Google Drive controla o acesso aos arquivos. Caso precise de permissão, confirme sua conta Google e fale com o escritório.',{className:'portal-drive-help'}))
+    panel.insertBefore(section,panel.children[1]||null)
   }
-  if(!visible.length && !folderLink && (selected!=='finance'||financeTab==='charges')) panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':selected==='finance'&&records.length?'Nenhuma cobrança corresponde aos filtros.':'Nenhum registro disponível.'))
+  if(!visible.length&&!folderLink&&!folders.length&&(selected!=='finance'||financeTab==='charges'))panel.append(node('p',selected==='documents'?'Nenhum documento ou pasta foi disponibilizado. Solicite orientação ao seu contador.':selected==='finance'&&records.length?'Nenhuma cobrança corresponde aos filtros.':'Nenhum registro disponível.'))
   if(selected==='notices' && account.reminders.length){
     panel.append(node('h2','Lembretes'))
     for(const item of account.reminders)panel.append(article(item.title,item.when+' · '+date(item.date),item.message))
