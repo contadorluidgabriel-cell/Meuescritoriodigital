@@ -144,3 +144,12 @@ export function obligationStats(list){
  for(const o of rows(list)){if(o.timing==='completed')r.completed++;else{r.open++;if(o.timing==='overdue')r.overdue++;if(o.timing==='unknown')r.unknown++}}
  return r
 }
+
+export function sortedFinance(finance,status,period,today=portalToday()){
+ const order={overdue:0,current:1,future:2,undated:3,settled:4}
+ return visibleFinance(finance,status,period,today).slice().sort((a,b)=>order[financeTiming(a,today)]-order[financeTiming(b,today)]||(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99')||String(a.id).localeCompare(String(b.id)))
+}
+export function financePaymentHistory(records,period='all',today=portalToday()){
+ return rows(records).flatMap(charge=>rows(charge.payments).filter(p=>p&&cents(p.value)>0).map(payment=>({charge,payment,date:validDay(payment.date)&&payment.date<=today?payment.date:''}))).filter(p=>period==='all'||(period==='undated'?!p.date:p.date.slice(0,7)===period)).sort((a,b)=>b.date.localeCompare(a.date)||String(a.charge.id).localeCompare(String(b.charge.id)))
+}
+export function financeHistoryTotal(history){return rows(history).reduce((n,p)=>n+cents(p.payment.value),0)/100}

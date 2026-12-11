@@ -1,4 +1,4 @@
-import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary,shiftMonth,agendaCategories,agendaMonthLabel,agendaCalendarDays,agendaMonthEvents,serviceGroup,portalServiceList,obligationDepartments,obligationCompetenceLabel,portalObligationList,obligationStats,sortedFinance,financePaymentHistory,financeHistoryTotal} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -15,7 +15,7 @@ const monotonicNow=()=>performance.now()
 function invalidateOverview(){++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
 function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
-let financeStatus='payable',financePeriod='all',financeTab='charges'
+let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25
 let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=30
 const AGENDA_PAGE_SIZE=30
 let serviceFilter='active',serviceLimit=20
@@ -60,7 +60,7 @@ function signIn(mode='login',activationCode='') {
   selected=null
   moreOpen=false
   document.body.classList.remove('portal-signed-in')
-  financeStatus='payable'
+  financeStatus='payable';financeLimit=25;historyPeriod='all';historyLimit=25
   serviceFilter='active';serviceLimit=20;expandedServices.clear()
   noticeFilter='all';noticeLimit=20
   obligationFilter='open';obligationDepartment='all';obligationCompetence='all';obligationLimit=25
@@ -160,29 +160,31 @@ function financeHeader(panel,records){
   const tabs=node('nav',null,{className:'finance-tabs'})
   tabs.setAttribute('aria-label','Seções financeiras')
   for(const [key,label] of [['charges','Cobranças'],['history','Histórico'],['contract','Serviços contratados']]){
-    const control=button(label,()=>{financeTab=key;render();root.querySelector('.finance-tabs [aria-pressed=true]')?.focus()})
+    const control=button(label,()=>{financeTab=key;financeLimit=25;historyLimit=25;render();root.querySelector('.finance-tabs [aria-pressed=true]')?.focus()})
     control.setAttribute('aria-pressed',String(financeTab===key));tabs.append(control)
   }
   panel.append(tabs)
   if(financeTab!=='charges')return
   const filters=node('div',null,{className:'portal-filters'})
   const status=node('select')
-  for(const [value,label] of [['payable','Mês atual e atrasos'],['current','A pagar neste mês'],['overdue','Em atraso'],['future','Próximos meses'],['undated','Sem vencimento'],['Quitado','Pagas'],['Cancelado','Canceladas'],['all','Todas']])status.append(node('option',label,{value}))
+  for(const [value,label] of [['payable','Mês atual e atrasos'],['open','Todas em aberto'],['current','A pagar neste mês'],['overdue','Em atraso'],['future','Próximos meses'],['undated','Sem vencimento'],['Quitado','Pagas'],['Cancelado','Canceladas'],['all','Todas']])status.append(node('option',label,{value}))
   status.value=financeStatus
   const period=node('select')
   period.append(node('option','Todas',{value:'all'}))
   for(const value of [...new Set(records.map(c=>c.competence).filter(v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v)))].sort().reverse())period.append(node('option',value.split('-').reverse().join('/'),{value}))
   if(![...period.options].some(o=>o.value===financePeriod))financePeriod='all'
   period.value=financePeriod
-  status.addEventListener('change',()=>{financeStatus=status.value;render();root.querySelector('.portal-filters select')?.focus()})
-  period.addEventListener('change',()=>{financePeriod=period.value;render();root.querySelectorAll('.portal-filters select')[1]?.focus()})
+  status.addEventListener('change',()=>{financeStatus=status.value;financeLimit=25;render();root.querySelector('.portal-filters select')?.focus()})
+  period.addEventListener('change',()=>{financePeriod=period.value;financeLimit=25;render();root.querySelectorAll('.portal-filters select')[1]?.focus()})
   filters.append(field('Situação',status),field('Competência',period))
   panel.append(filters)
 }
 function financeStatusLabel(item){
   if(item.status==='Cancelado')return 'Cancelada'
   if(item.status==='Quitado')return 'Paga'
+  if(item.balance===0)return 'Sem saldo a pagar'
   const timing=financeTiming(item,renderedDay||portalToday())
+  if(timing==='current'&&item.due===(renderedDay||portalToday()))return item.status==='Parcial'?'Pagamento parcial · Vence hoje':'Vence hoje'
   if(timing==='future')return item.status==='Parcial'?'Pagamento parcial · Mês futuro':'Cobrança futura'
   if(timing==='undated')return 'Sem vencimento informado'
   if(item.status==='Parcial')return timing==='overdue'?'Pagamento parcial · Em atraso':'Pagamento parcial'
@@ -207,25 +209,36 @@ function financeCard(item){
   if(item.receiptAvailable===true){const c=button('Baixar recibo',()=>download(item.id,c,'receipt'));controls.append(c)}
   if(controls.children.length)entry.append(controls)
   const pix=account.financePix
-  if(item.balance>0&&item.status!=='Cancelado'&&item.status!=='Quitado'&&pix?.key){
+  if(item.balance>0&&item.status!=='Cancelado'&&item.status!=='Quitado'&&item.pixAvailable!==false&&pix?.key){
     const pay=node('details',null,{className:'finance-pix'})
     pay.append(node('summary',financeTiming(item,renderedDay||portalToday())==='future'?'Antecipar via PIX':'Pagar via PIX'),node('p','Chave e-mail: '+pix.key),node('p','Beneficiário: '+pix.name),node('p','Instituição: '+pix.bank))
     const copy=button('Copiar chave PIX',async()=>{try{await navigator.clipboard.writeText(pix.key);say('Chave PIX copiada.')}catch{say('Não foi possível copiar. Selecione a chave PIX e copie manualmente.')}})
     copy.className='finance-copy'
     pay.append(copy,node('p','Confira o beneficiário antes de pagar. A baixa é realizada pelo escritório no MED.',{className:'portal-muted'}))
     entry.append(pay)
-  }
+  }else if(item.balance>0&&item.status!=='Cancelado'&&item.officeReceiver===false)entry.append(node('p','Confirme com o escritório os dados de pagamento desta cobrança.',{className:'portal-muted'}))
   return entry
 }
 function financeExtras(panel,records){
   if(financeTab==='history'){
-    const payments=records.flatMap(c=>(c.payments||[]).map(p=>({charge:c,payment:p}))).sort((a,b)=>String(b.payment.date).localeCompare(String(a.payment.date)))
-    if(!payments.length)panel.append(node('p','Nenhum pagamento registrado.'))
-    for(const {charge:c,payment:p} of payments){
-      const entry=article(c.description,date(p.date)+' · '+currency.format(p.value),'Situação da cobrança: '+financeStatusLabel(c))
+    const all=financePaymentHistory(records,'all',renderedDay),period=node('select')
+    period.append(node('option','Todos os períodos',{value:'all'}))
+    for(const month of [...new Set(all.filter(x=>x.date).map(x=>x.date.slice(0,7)))].sort().reverse())period.append(node('option',month.split('-').reverse().join('/'),{value:month}))
+    if(all.some(x=>!x.date))period.append(node('option','Data não informada',{value:'undated'}))
+    if(![...period.options].some(o=>o.value===historyPeriod))historyPeriod='all'
+    period.value=historyPeriod;period.addEventListener('change',()=>{historyPeriod=period.value;historyLimit=25;render();root.querySelector('.finance-history-filter select')?.focus()})
+    const filters=node('div',null,{className:'finance-history-filter'});filters.append(field('Mês do pagamento',period));panel.append(filters)
+    const payments=financePaymentHistory(records,historyPeriod,renderedDay)
+    const summary=node('div',null,{className:'portal-metric finance-history-summary'});summary.append(node('span','Total de baixas registradas no filtro'),node('strong',currency.format(financeHistoryTotal(payments))));panel.append(summary)
+    panel.append(node('p','Histórico conforme as baixas registradas no MED, inclusive cobranças posteriormente canceladas. Não representa extrato bancário.',{className:'portal-muted'}))
+    if(!payments.length)panel.append(node('p','Nenhum pagamento registrado neste período.'))
+    for(const {charge:c,payment:p,date:paidDate} of payments.slice(0,historyLimit)){
+      const entry=article(c.description,(paidDate?date(paidDate):'Data não informada')+' · '+currency.format(p.value),'Situação da cobrança: '+financeStatusLabel(c),c.competence?'Competência: '+c.competence.split('-').reverse().join('/'):'')
+      if(p.discount>0||p.surcharge>0)entry.append(node('p','Descontos: '+currency.format(p.discount||0)+' · Acréscimos: '+currency.format(p.surcharge||0)))
       if(c.receiptAvailable===true){const control=button('Baixar recibo da cobrança',()=>download(c.id,control,'receipt'));entry.append(control)}
       panel.append(entry)
     }
+    if(payments.length>historyLimit)panel.append(button('Mostrar mais pagamentos ('+(payments.length-historyLimit)+')',()=>{historyLimit+=25;render()}))
   }else if(financeTab==='contract'){
     const c=account.financeContract
     if(c)panel.append(article(c.description,c.periodicity+' · '+currency.format(c.value),'Conforme cadastro do escritório.'))
@@ -252,7 +265,7 @@ function glyph(key){
 async function navigate(key,filter){
  if(loggingOut||!account||!portalNavigation(account.permissions).includes(key))return
  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
- if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges'}
+ if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges';financeLimit=25}
  if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
  selected=key;moreOpen=false;say();render()
  root.querySelector('.portal-panel h2, .company-title')?.focus({preventScroll:true})
@@ -578,9 +591,9 @@ function render() {
   if(selected==='notices'){renderNotices(panel);shell.append(panel);root.replaceChildren(shell);return}
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
-  const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records
+  const visible=selected==='finance'?(financeTab==='charges'?sortedFinance(records,financeStatus,financePeriod,renderedDay):[]):records
   if(selected==='finance'&&financeTab!=='charges')financeExtras(panel,records)
-  for(const item of visible) {
+  for(const item of selected==='finance'?visible.slice(0,financeLimit):visible) {
     if(selected==='finance') {
       panel.append(financeCard(item))
     } else if(selected==='documents'){
@@ -592,6 +605,7 @@ function render() {
       panel.append(article(item.title,item.status?item.category+' · '+item.status:'',item.body))
     }
   }
+  if(selected==='finance'&&financeTab==='charges'&&visible.length>financeLimit)panel.append(button('Mostrar mais cobranças ('+(visible.length-financeLimit)+')',()=>{financeLimit+=25;render()}))
   const folderLink=selected==='documents'&&account.driveFolderUrl
   const folders=selected==='documents'&&Array.isArray(account.driveDepartments)?account.driveDepartments.filter(d=>d&&typeof d.url==='string'&&/^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{10,128}$/.test(d.url)&&['societario','fiscal','pessoal','contabil','administrativo'].includes(d.key)):[]
   if(selected==='documents'&&(folderLink||folders.length)){

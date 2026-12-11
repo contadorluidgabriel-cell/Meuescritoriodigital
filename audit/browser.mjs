@@ -731,6 +731,28 @@ await check('MED notice center models, segmentation, draft publication and archi
   for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'MED notice center overflow '+width)}
  }finally{await page.close()}
 })
+await check('V16.5.8 finance payment month, list limits and partner payment safety',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const base={description:'Cobrança de exemplo',status:'Pendente',balance:100,total:100,due:'2026-12-20',competence:'2026-11',payments:[],invoiceAvailable:true,pixAvailable:true}
+ const overview={client:{name:'Cliente financeiro sintético',type:'PJ'},permissions:{finance:true},finance:[{...base,id:'partner',description:'Cobrança compartilhada',officeReceiver:false,pixAvailable:false,invoiceAvailable:false},...Array.from({length:30},(_,i)=>({...base,id:'f'+i})),{...base,id:'p',description:'Cobrança quitada',status:'Quitado',balance:0,cash:100,payments:[{date:'2026-12-03',value:100}],receiptAvailable:true,pixAvailable:false},{...base,id:'u',description:'Baixa antiga',status:'Quitado',balance:0,cash:100,payments:[{date:'',value:100}],pixAvailable:false}],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário',bank:'Banco'},agenda:[],services:[],notices:[],documents:[],reminders:[]}
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
+ await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html');await page.getByRole('heading',{name:'Cliente financeiro sintético'}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  assert(await page.locator('.finance-charge').count()===25,'bounded finance list')
+  await page.getByRole('button',{name:/Mostrar mais cobranças/}).click()
+  const partner=page.locator('.finance-charge').filter({has:page.getByRole('heading',{name:'Cobrança compartilhada',exact:true})})
+  assert(await partner.getByText('Confirme com o escritório os dados de pagamento desta cobrança.').isVisible(),'unsafe PIX destination')
+  assert(await partner.locator('.finance-pix').count()===0,'partner PIX displayed')
+  await page.getByRole('button',{name:'Histórico',exact:true}).click()
+  await page.getByLabel('Mês do pagamento',{exact:true}).selectOption('2026-12')
+  assert(await page.getByRole('heading',{name:'Baixa antiga'}).count()===0,'undated payment in month')
+  await page.getByLabel('Mês do pagamento',{exact:true}).selectOption('undated')
+  await page.getByRole('heading',{name:'Baixa antiga'}).waitFor()
+  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'finance history overflow '+width)}
+ }finally{await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

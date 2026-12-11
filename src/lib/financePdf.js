@@ -361,6 +361,7 @@ function receiptPaymentBlock(summary) {
       content += textCommand({ x: 52, y, text: details.join(' - '), size: 8.2, color: COLORS.ink })
       y -= 18
     })
+    if(summary.payments.length>4)content += textCommand({x:52,y:143,text:'Últimas 4 baixas de '+summary.payments.length+' registradas. Consulte o histórico completo.',size:6.9,color:COLORS.muted})
   }
   return content
 }
@@ -392,7 +393,7 @@ export function buildFinanceDocumentBytes({ type = 'invoice', charge = {}, clien
   content += clientAndSummary({ client, charge, summary, receipt })
   content += servicesTable({ charge, summary })
   content += totalsBlock({ summary, receipt })
-  content += receipt ? receiptPaymentBlock(summary) : pixPaymentBlock()
+  content += receipt ? receiptPaymentBlock(summary) : summary.balance>0.009 ? pixPaymentBlock() : textCommand({x:34,y:225,text:'Fatura quitada. Não efetue novo pagamento.',size:10,bold:true,color:COLORS.success})
   content += footerBlock({ office })
 
   const stream = latin1Bytes(content)
