@@ -696,6 +696,58 @@ function renderNotifications(panel){
  if(items.length>100)wrap.append(node('p','Mostrando os 100 avisos prioritários. Consulte os módulos para os demais registros.',{className:'portal-muted'}))
  panel.append(wrap)
 }
+function pushDeviceCard(){
+ const card=node('section',null,{className:'portal-settings-card'})
+ card.append(node('h3','Notificações no celular'),node('p','Receba alertas de novos comunicados neste dispositivo. O aviso não contém dados da empresa. A assinatura deve ser renovada após 90 dias.',{className:'portal-muted'}))
+ const status=node('p','Ative somente em um dispositivo pessoal.',{className:'portal-muted'})
+ status.setAttribute('role','status')
+ const supported='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window
+ if(!supported){
+  card.append(status,node('p','Notificações indisponíveis neste navegador. No iPhone, instale o Portal pela tela inicial antes de tentar.',{className:'portal-muted'}));return card
+ }
+ const registration=()=>navigator.serviceWorker.getRegistration(location.href)
+ const keyBytes=value=>Uint8Array.from(atob((value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+ const generation=sessionGeneration
+ let busy=false
+ const run=async mode=>{
+  if(busy||generation!==sessionGeneration||!account||loggingOut)return
+  busy=true;enable.disabled=true;disable.disabled=true;check.disabled=true
+  let sub=null,created=false
+  try{
+   if(mode==='enable'&&Notification.permission!=='granted'){
+    if(await Notification.requestPermission()!=='granted')throw Error('Permissão de notificações não concedida.')
+   }
+   const reg=await registration()
+   if(!reg?.active)throw Error('Abra novamente o Portal após a instalação para ativar notificações.')
+   sub=await reg.pushManager.getSubscription()
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   if(mode==='disable'){
+    if(sub){try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}}
+    status.textContent='Notificações desativadas neste dispositivo.';return
+   }
+   const config=await api('push-config',{endpoint:sub?.endpoint||''})
+   if(!config.available)throw Error('O escritório ainda não habilitou notificações push para este acesso.')
+   if(mode==='check'){status.textContent=config.enabled?'Notificações ativas neste dispositivo.':'Notificações ainda não ativadas.';return}
+   if(generation!==sessionGeneration||!account||loggingOut)return
+   if(!sub){sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(config.publicKey)});created=true}
+   if(generation!==sessionGeneration||!account||loggingOut){if(created)await sub.unsubscribe();return}
+   const result=await api('push-enable',{endpoint:sub.endpoint})
+   if(!result.enabled)throw Error('Não foi possível confirmar a ativação.')
+   status.textContent='Notificações ativadas neste dispositivo.'
+  }catch(e){if(created&&sub)await sub.unsubscribe().catch(()=>{});status.textContent=e.message||'Não foi possível atualizar as notificações.'}
+  finally{busy=false;enable.disabled=false;disable.disabled=false;check.disabled=false}
+ }
+ const enable=button('Ativar notificações',()=>void run('enable')),disable=button('Desativar neste dispositivo',()=>void run('disable')),check=button('Verificar situação',()=>void run('check'))
+ enable.className='primary'
+ card.append(status,enable,disable,check)
+ return card
+}
+async function logoutPushDevice(){
+ try{if(!('serviceWorker' in navigator))return null
+ const reg=await navigator.serviceWorker.getRegistration(location.href)
+ return await reg?.pushManager?.getSubscription()||null
+ }catch{return null}
+}
 function renderAccount(panel){
  const wrap=node('section',null,{className:'portal-account-settings'})
  wrap.append(node('p','Aparência e segurança do seu acesso.',{className:'portal-muted'}))
@@ -707,7 +759,7 @@ function renderAccount(panel){
  appearance.append(field('Tema do Portal',select))
  const security=node('section',null,{className:'portal-settings-card'});security.append(node('h3','Segurança'),node('p','Para redefinir a senha ou revogar outros acessos, solicite ao escritório. Não envie senhas ou códigos por mensagem.',{className:'portal-muted'}),button('Solicitar orientação de acesso',()=>navigate('help')))
  const session=node('section',null,{className:'portal-settings-card'});session.append(node('h3','Sessão atual'),node('p','Encerre o acesso neste dispositivo.',{className:'portal-muted'}),button('Encerrar minha sessão',()=>logout.click()))
- wrap.append(appearance,installCard(),security,session);panel.append(wrap)
+ wrap.append(appearance,installCard());if(account.permissions?.notices===true)wrap.append(pushDeviceCard());wrap.append(security,session);panel.append(wrap)
 }
 function renderHelp(panel){
  const wrap=node('section',null,{className:'portal-help-center'})
@@ -835,9 +887,10 @@ logout.addEventListener('click',async()=>{
   if(loggingOut)return
   loggingOut=true;invalidateOverview();account=null
   root.replaceChildren(node('p','Encerrando sessão…'));logout.disabled=true
-  try {await api('logout',{});say();signIn();root.focus()}
+  const pushDevice=await logoutPushDevice()
+  try {await api('logout',{endpoint:pushDevice?.endpoint||''});say();signIn();root.focus()}
   catch(error) {signIn();say('Não foi possível confirmar a saída no servidor. '+error.message)}
-  finally{logout.disabled=false}
+  finally{if(pushDevice)await pushDevice.unsubscribe().catch(()=>{});logout.disabled=false}
 })
 // A restored page or returning to the app must revalidate before exposing private data.
 function resumeSession(){

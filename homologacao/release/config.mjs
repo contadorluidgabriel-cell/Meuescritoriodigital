@@ -1,4 +1,5 @@
 import {X509Certificate} from 'node:crypto'
+import {pushConfiguration} from './push.mjs'
 
 const officialRef='pbwnzkmbcuoyyoojgnay'
 const officialPortal='https://portal-cliente-luid-gabriel.vercel.app'
@@ -29,6 +30,6 @@ export function configuration(env) {
     portalOrigin:production?officialPortal:'https://'+env.VERCEL_URL,
     medOrigin:production?officialMed:'https://'+env.MED_PORTAL_STAGE_MED_HOST,
     backend:{api:api.origin,backendDb:db.href,databaseCa:ca,anon:env.MED_PORTAL_SUPABASE_PUBLISHABLE_KEY,
-      service:env.MED_PORTAL_SUPABASE_SERVER_KEY,limitKey:env.MED_PORTAL_RATE_LIMIT_KEY},
+      service:env.MED_PORTAL_SUPABASE_SERVER_KEY,limitKey:env.MED_PORTAL_RATE_LIMIT_KEY,push:pushConfiguration(env)},
   }
 }

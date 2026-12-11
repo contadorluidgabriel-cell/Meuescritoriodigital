@@ -1,7 +1,7 @@
 name: MED - Auditoria visual V16
 on:
   push:
-    branches: [med-v16-7-auditoria]
+    branches: [med-v16-7-auditoria, med-v16-7-1-push]
   workflow_dispatch:
 permissions:
   contents: read

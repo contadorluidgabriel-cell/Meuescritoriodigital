@@ -8,6 +8,7 @@ import {financePortalDocument} from './finance-portal.mjs'
 import {completedCommunicationSource} from '../src/lib/clientCommunication.js'
 import {NOTICE_PREFIX,groupKey,noticeMeta,normalizeNotice,noticeDay,noticeStatus,summarizeNotices,eligibleNoticeDirectory,completionNoticeKey} from './notice-center.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
+import {pushEndpoint,dispatchPortalPush} from './release/push.mjs'
 
 export const bucket = 'portal-v16-homologacao'
 export const cookie = '__Host-med_portal'
@@ -135,8 +136,22 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     if(result.length>5000)throw bad('Limite de histórico atingido. Consulte o suporte.')
     return result
   }
-  function noticeAdmin(bearer,body){
-    return transact(async db=>{
+  async function pushNoticeGroup(source){
+    if(!config.push)return null
+    try{
+      const endpoints=await transact(async db=>{
+        const allowed=new Map((await noticeDirectory(db)).map(c=>[c.id,c.document]))
+        const devices=(await db.query('select d.endpoint,d.client_id,d.document_key,n.source_id,n.title,n.body from '+tbl('push_devices')+' d join '+tbl('accounts')+' a using(workspace_id,client_id) join '+tbl('notice_deliveries')+' n on n.workspace_id=d.workspace_id and n.client_id=d.client_id and n.document_key=d.document_key join med_security.portal_v16_auth_users u on u.id=a.user_id where d.workspace_id=$1 and n.source_id=$2 and d.expires_at>now() and a.state=\'active\' and a.user_id=d.user_id and a.document_key=d.document_key and u.email=a.alias and u.raw_app_meta_data->\'portal_only\'=\'true\'::jsonb and u.email_confirmed_at is not null and not coalesce(u.is_anonymous,false) and (u.banned_until is null or u.banned_until<now())',[office,source])).rows
+        return devices.filter(d=>allowed.get(d.client_id)===d.document_key&&noticeStatus(noticeMeta(d),noticeDay())==='published'&&pushEndpoint(d.endpoint)).map(d=>d.endpoint)
+      })
+      const {expired,...stats}=await dispatchPortalPush(config.push,endpoints)
+      if(expired.length)await pool.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and endpoint=any($2::text[])',[office,expired])
+      return stats
+    }catch{return {unavailable:true}}
+  }
+  async function noticeAdmin(bearer,body){
+    let pushGroup=null
+    const result=await transact(async db=>{
       const owner=await assertOwner(db,bearer)
       await lock(db,'notice-center-v1')
       const today=noticeDay(),op=body.operation
@@ -166,6 +181,7 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
           await db.query('insert into '+tbl('notice_deliveries')+'(workspace_id,client_id,document_key,source_id,title,body) values($1,$2,$3,$4,$5,$6)',[office,id,allowed.get(id),source,value.title,JSON.stringify(value.meta)])
           if(value.meta.state==='published')await audit(db,id,owner.id,'publish')
         }
+        if(value.meta.state==='published'&&noticeStatus(value.meta,today)==='published')pushGroup=source
         return {recipients:ids.length}
       }
       if(!['notice-publish','notice-archive'].includes(op)||!groupKey(body.id))throw bad()
@@ -186,8 +202,11 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         await db.query('update '+tbl('notice_deliveries')+' set body=$4 where workspace_id=$1 and client_id=$2 and id=$3',[office,r.client_id,r.id,JSON.stringify(m)])
         await audit(db,r.client_id,owner.id,op==='notice-publish'?'publish':'unpublish')
       }
+      if(op==='notice-publish')pushGroup=body.id
       return {recipients:current.length}
     })
+    if(pushGroup&&config.push)result.push=await pushNoticeGroup(pushGroup)
+    return result
   }
   function admin(bearer,id,body) {
     if (!id || id.length>200) throw bad()
@@ -398,6 +417,25 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
         const requests=current.permissions.requests===true ? await listRequests(db,id) : []
         return project(current,data,publications,requests)
       }
+      if(['push-config','push-enable','push-disable'].includes(operation)){
+        if(!config.push)return {available:false}
+        const endpoint=pushEndpoint(body.endpoint)
+        if(operation==='push-disable'){
+          if(!endpoint)throw bad('Dispositivo inválido.')
+          await db.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and user_id=$3 and endpoint=$4',[office,id,current.user_id,endpoint])
+          return {available:true,enabled:false}
+        }
+        if(current.permissions.notices!==true)return {available:false}
+        const existing=endpoint&&await first(db,'select endpoint,expires_at from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and user_id=$3 and document_key=$4 and endpoint=$5',[office,id,current.user_id,data.document,endpoint])
+        if(operation==='push-config')return {available:true,publicKey:config.push.publicKey,enabled:!!existing&&new Date(existing.expires_at).getTime()>Date.now()}
+        if(!endpoint)throw bad('Dispositivo inválido.')
+        await db.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and expires_at<=now()',[office,id])
+        const count=await first(db,'select count(*)::int as count from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2',[office,id])
+        if(!existing&&count.count>=5)throw bad('Limite de cinco dispositivos atingido. Desative um dispositivo anterior.')
+        const saved=await db.query('insert into '+tbl('push_devices')+" as d(endpoint,workspace_id,client_id,document_key,user_id,expires_at) values($1,$2,$3,$4,$5,now()+interval '90 days') on conflict(endpoint) do update set expires_at=excluded.expires_at where d.workspace_id=excluded.workspace_id and d.client_id=excluded.client_id and d.document_key=excluded.document_key and d.user_id=excluded.user_id returning endpoint",[endpoint,office,id,data.document,current.user_id])
+        if(!saved.rowCount)throw bad('Este dispositivo está vinculado a outro acesso. Desative a assinatura do navegador e tente novamente.')
+        return {available:true,enabled:true}
+      }
       if(operation==='notice-read'){
         if(current.permissions.notices!==true||!isUuid(body.id))throw denied()
         const pub=await first(db,'select id,source_id,title,body from '+tbl('notice_deliveries')+' where workspace_id=$1 and client_id=$2 and id=$3 and document_key=$4',[office,id,body.id,data.document])
@@ -430,12 +468,14 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
     })
   }
 
-  async function logout(session) {
+  async function logout(session,body={}) {
     if (!isToken(session)) return
     await transact(async db=>{
       const key = await first(db,'select client_id from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
       if (!key) return
       await lock(db,key.client_id)
+      const endpoint=config.push&&pushEndpoint(body.endpoint)
+      if(endpoint)await db.query('delete from '+tbl('push_devices')+' where workspace_id=$1 and client_id=$2 and endpoint=$3',[office,key.client_id,endpoint])
       await db.query('delete from '+tbl('sessions')+' where token_hash=$1 and workspace_id=$2',[hash(session),office])
     })
   }
