@@ -572,6 +572,40 @@ await check('MED V16.5.3 department folder editor saves, validates, clears and r
   await fiscal.fill('');await save.click();await page.getByText('0 de 5 configuradas',{exact:true}).waitFor()
  }finally{await page.close()}
 })
+await check('Portal navigation stays responsive on slow network and authorization is revalidated',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let requests=0,hold=false,release=null,revoked=false
+ const overview={client:{name:'Cliente teste desempenho',type:'PJ'},permissions:{documents:true,finance:true},finance:[],services:[],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica-portal',driveDepartments:[],agenda:[],notices:[],reminders:[]}
+ await page.clock.install({time:new Date('2026-12-11T12:00:00Z')})
+ await page.route('**/api/portal/overview',async route=>{
+  requests++;if(hold)await new Promise(resolve=>{release=resolve})
+  await route.fulfill(revoked?{status:401,json:{error:'Credenciais inválidas'}}:{json:overview})
+ })
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente teste desempenho'}).waitFor()
+  assert(requests===1,'unexpected initial requests')
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Financeiro',exact:true}).click()
+  await page.getByRole('heading',{name:'Financeiro',exact:true}).waitFor()
+  assert(requests===1,'navigation must not block on redundant overview')
+  hold=true
+  await page.clock.fastForward(16000)
+  await page.waitForFunction(()=>true)
+  // The network request stays deliberately unresolved while the next screens render.
+  await page.getByRole('button',{name:'Documentos',exact:true}).click()
+  await page.getByRole('heading',{name:'Documentos',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Minha Empresa',exact:true}).click()
+  await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert(requests===2,'background requests were not coalesced')
+  revoked=true;hold=false;release?.()
+  await page.getByRole('heading',{name:'Entrar no portal',exact:true}).waitFor()
+  assert(await page.getByRole('link',{name:'Abrir minha pasta no Google Drive',exact:true}).count()===0,'private link survived revocation')
+  assert(!errors.length,'runtime errors '+errors.join('; '))
+ }finally{hold=false;release?.();await page.close()}
+})
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

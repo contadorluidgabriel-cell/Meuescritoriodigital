@@ -9,7 +9,12 @@ const date=value=>value?value.slice(0,10).split('-').reverse().join('/'):'Sem da
 let account=null
 let selected=null
 let moreOpen=false
-let refreshId=0
+let refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
+const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
+const monotonicNow=()=>performance.now()
+function invalidateOverview(){++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
+function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
+function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges'
 let renderedDay=''
 
@@ -32,8 +37,8 @@ function field(label,input) {
 const input=(name,type='text',props={})=>node('input',null,{name,type,required:true,...props})
 function say(value='') { message.textContent=value }
 
-async function api(route,body) {
-  const response=await fetch('/api/portal/'+route,body===undefined?{cache:'no-store'}:{
+async function api(route,body,signal) {
+  const response=await fetch('/api/portal/'+route,body===undefined?{cache:'no-store',signal}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
   })
   if(!response.ok) {
@@ -44,6 +49,8 @@ async function api(route,body) {
 }
 
 function signIn(mode='login',activationCode='') {
+  invalidateOverview()
+  loggingOut=false
   account=null
   selected=null
   moreOpen=false
@@ -88,6 +95,7 @@ function signIn(mode='login',activationCode='') {
   }
   form.append(nav)
   root.replaceChildren(form)
+  root.setAttribute('aria-busy','false')
 }
 function article(title,...lines) {
   const el=node('article')
@@ -233,10 +241,13 @@ function glyph(key){
  path.setAttribute('d',iconPaths[key]||iconPaths.arrow);svg.append(path);return svg
 }
 async function navigate(key,filter){
- if(!portalNavigation(account?.permissions).includes(key))return
+ if(loggingOut||!account||!portalNavigation(account.permissions).includes(key))return
+ if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
  if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges'}
- selected=key;moreOpen=false;say();await refresh()
- root.querySelector('.portal-panel h2, .company-title')?.focus()
+ selected=key;moreOpen=false;say();render()
+ root.querySelector('.portal-panel h2, .company-title')?.focus({preventScroll:true})
+ // Render the last authorized response now; a single background request renews authorization.
+ if(monotonicNow()-authorizedAt>=AUTH_FRESH_MS)void refresh()
 }
 function portalNav(modules){
  const nav=node('nav',null,{className:'portal-module-nav'})
@@ -410,32 +421,52 @@ function render() {
   shell.append(panel)
   root.replaceChildren(shell)
 }
-async function refresh(focus=false) {
-  const id=++refreshId
-  try {
-    const data=await api('overview')
-    if(id!==refreshId)return
-    account=data
-    render()
-    if(focus)root.focus()
-  } catch(error) {
-    if(id!==refreshId)return
-    signIn()
-    if(error.status!==401)say(error.message)
-  } finally {
-    if(id===refreshId) root.setAttribute('aria-busy','false')
-  }
+function refresh(focus=false) {
+  if(loggingOut)return Promise.resolve()
+  if(refreshPending)return refreshPending
+  const id=++refreshId,controller=new AbortController()
+  refreshController=controller
+  const timeout=setTimeout(()=>controller.abort(),REQUEST_TIMEOUT_MS)
+  refreshPending=(async()=>{
+    try {
+      const data=await api('overview',undefined,controller.signal)
+      if(id!==refreshId||loggingOut)return
+      if(!data?.client||!data?.permissions||typeof data.permissions!=='object')throw Error('Resposta de sessão inválida.')
+      const signature=JSON.stringify(data)
+      const changed=!account||signature!==accountSignature||renderedDay!==portalToday()
+      account=data;accountSignature=signature;authorizedAt=monotonicNow();scheduleExpiry()
+      // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
+      if(changed)render()
+      if(focus)root.focus()
+    } catch(error) {
+      if(id!==refreshId||loggingOut)return
+      signIn()
+      if(error.status!==401)say(error.name==='AbortError'?'Não foi possível confirmar a sessão. Entre novamente.':error.message)
+    } finally {
+      clearTimeout(timeout)
+      if(id===refreshId){refreshPending=null;refreshController=null;root.setAttribute('aria-busy','false')}
+    }
+  })()
+  return refreshPending
 }
 logout.addEventListener('click',async()=>{
-  try {++refreshId;await api('logout',{});say();signIn();root.focus()}
-  catch(error) {say(error.message)}
+  if(loggingOut)return
+  loggingOut=true;invalidateOverview();account=null
+  root.replaceChildren(node('p','Encerrando sessão…'));logout.disabled=true
+  try {await api('logout',{});say();signIn();root.focus()}
+  catch(error) {signIn();say('Não foi possível confirmar a saída no servidor. '+error.message)}
+  finally{logout.disabled=false}
 })
-window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();void refresh()}})
-// Reclassify a long-lived PWA session after midnight in Belém without editing MED records.
-function checkCivilDay(){if(account&&renderedDay!==portalToday()&&!document.hidden)void refresh()}
-window.addEventListener('focus',checkCivilDay)
-document.addEventListener('visibilitychange',checkCivilDay)
-setInterval(checkCivilDay,60000)
+// A restored page or returning to the app must revalidate before exposing private data.
+function resumeSession(){
+  if(loggingOut||!account||document.hidden)return
+  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
+  if(renderedDay!==portalToday()||monotonicNow()-authorizedAt>=AUTH_FRESH_MS)void refresh()
+}
+window.addEventListener('pageshow',event=>{if(event.persisted){invalidateOverview();account=null;root.replaceChildren();void refresh()}})
+window.addEventListener('focus',resumeSession)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&account){if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}else void refresh()}})
+setInterval(resumeSession,5000)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const activationCode=fragment.get('primeiro-acesso')
 if(fragment.has('primeiro-acesso')) history.replaceState(history.state,'',location.pathname+location.search)
