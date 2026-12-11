@@ -96,7 +96,7 @@ function PortalV16ClientManagement({client,session,request,portalUrl,syntheticDo
     invitation=[
       'Olá! O Portal do Cliente do escritório Contador Luid Gabriel está disponível para você consultar as informações que compartilhamos.',
       'Abra seu link de primeiro acesso\n'+link.href,
-      'Informe seu CPF ou CNPJ cadastrado e crie uma senha com pelo menos 15 caracteres. Pode ser uma frase com espaços.',
+      'Informe seu CPF ou CNPJ cadastrado e crie uma senha com pelo menos 8 caracteres.',
       'O link é de uso único e vale por 30 minutos a partir da emissão.',
       'Para entrar depois, acesse '+portalUrl+' com seu CPF ou CNPJ e a senha que você criou.',
     ].join('\n\n')

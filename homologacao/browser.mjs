@@ -34,7 +34,7 @@ const fills=async(page,pairs)=>{for(const [label,value] of pairs)await page.getB
 const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
 const notice=(page,text)=>page.getByText(text,{exact:true}).waitFor(wait({}))
 const portalTab=()=>click(med,'Portal do Cliente')
-const password='Senha de navegador sintética V16!'
+const password='T7m4F2x!'
 async function ownerSignIn(user) {
   await med.goto(adminPath)
   await fills(med,[['E-mail sintético',user.email],['Senha',user.password]])
@@ -52,6 +52,7 @@ async function activate(claim,secret,link) {
     await click(portal,'Primeiro acesso')
     await fills(portal,[['Código de uso único',claim]])
   }
+  await notice(portal,'Use pelo menos 8 caracteres.')
   await fills(portal,[['CPF ou CNPJ',config.clients[0].documento],['Nova senha',secret],['Confirme a nova senha',secret]])
   await click(portal,'Salvar senha')
   await portal.getByRole('heading',{name:config.clients[0].nome}).waitFor(wait({}))
@@ -85,7 +86,7 @@ try {
   const invitation=await med.getByLabel('Mensagem de primeiro acesso',{exact:true}).inputValue()
   assert.equal(await med.evaluate(()=>navigator.clipboard.readText()),invitation)
   assert.match(invitation,/CPF ou CNPJ cadastrado/)
-  assert.match(invitation,/15 caracteres/)
+  assert.match(invitation,/8 caracteres/)
   assert.equal(invitation.includes(config.clients[0].documento),false)
   const code=med.getByLabel('Código de uso único · válido por 30 minutos',{exact:true})
   await code.waitFor(wait({}))
@@ -159,7 +160,12 @@ try {
   await portal.getByRole('heading',{name:'Entrar no portal'}).waitFor(wait({}))
   await click(portal,'Recuperar acesso')
   await portal.getByRole('heading',{name:'Recuperar acesso'}).waitFor(wait({}))
-  await activate(recovery,'Senha sintética de recuperação V16!')
+  const recoveredPassword='K4s8P5z?'
+  await activate(recovery,recoveredPassword)
+  await click(portal,'Sair')
+  await fills(portal,[['CPF ou CNPJ',config.clients[0].documento],['Senha',recoveredPassword]])
+  await click(portal,'Entrar')
+  await portal.getByRole('heading',{name:config.clients[0].nome}).waitFor(wait({}))
   await revoke.click()
   await notice(med,'Alteração registrada.')
   await portal.reload()

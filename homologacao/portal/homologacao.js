@@ -60,7 +60,7 @@ function signIn(mode='login',activationCode='') {
     form.append(field(mode==='login'?'Senha':'Nova senha',input('password','password',{autocomplete:mode==='login'?'current-password':'new-password'})))
     if(mode==='activate'){
       form.append(field('Confirme a nova senha',input('confirm','password',{autocomplete:'new-password'})))
-      form.append(node('p','Você pode usar uma frase com pelo menos 15 caracteres, incluindo espaços.',{className:'hint'}))
+      form.append(node('p','Use pelo menos 8 caracteres.',{className:'hint'}))
     }
     const submit=node('button',mode==='login'?'Entrar':'Salvar senha',{type:'submit',className:'primary'})
     form.append(submit)
