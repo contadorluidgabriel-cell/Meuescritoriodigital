@@ -1,4 +1,5 @@
 import {applyPlatformAdminV154} from './scripts/patch-platform-admin-v154.mjs'
+import {applyClientCommunicationV1664} from './scripts/patch-client-communication-v1664.mjs'
 import {applyTenantSecurityV153} from './scripts/patch-tenant-security-v153.mjs'
 import {applyClientCenterV1471} from './scripts/patch-client-center-v1471.mjs'
 import {applyClientV147} from './scripts/patch-client-v147.mjs'
@@ -169,6 +170,7 @@ applyClientV147(root)
 applyClientCenterV1471(root)
 applyTenantSecurityV153(root)
 applyPlatformAdminV154(root)
+applyClientCommunicationV1664(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {

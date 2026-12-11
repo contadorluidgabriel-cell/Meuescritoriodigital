@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import {ClientContactActions,useClientCommunication} from './ClientCommunication.jsx'
+import {communicationClient} from '../lib/clientCommunication.js'
 import { addTaskProgress, completeTask, taskExecutionState, toggleSubtask } from '../lib/taskExecution.js'
 import { Icon } from './ui/SaasUI.jsx'
 import './task-quick-execution.css'
@@ -7,6 +9,7 @@ const taskTitle = task => task?.titulo || 'Tarefa'
 
 export default function TaskQuickExecution({ task, tasks = [], clients = [], update, onOpen, onNotice, onCompleted, compact = false }) {
   const [expanded, setExpanded] = useState(false)
+  const communication=useClientCommunication(),client=communicationClient(clients,task?.clientId,task)
   const state = useMemo(() => taskExecutionState(task), [task])
 
   function commit(result, message) {
@@ -19,10 +22,11 @@ export default function TaskQuickExecution({ task, tasks = [], clients = [], upd
     return true
   }
 
-  function finish() {
+  function finish(notify=false) {
     const result = completeTask(tasks, task.id, { clients })
     if (!commit(result, `${taskTitle(task)} concluída.`)) return
     onCompleted?.(result.transaction, taskTitle(task))
+    if(notify&&client&&communication?.allowed)communication.open(client,{kind:'task',id:String(task.id)})
   }
 
   function changeSubtask(index) {
@@ -65,9 +69,11 @@ export default function TaskQuickExecution({ task, tasks = [], clients = [], upd
     </div> : null}
 
     <div className="task-quick-actions">
-      {!state.done ? <button type="button" className="task-quick-complete" onClick={finish} disabled={!state.canComplete} title={state.blocker || 'Concluir tarefa'}><Icon name="check" size={15} />Concluir</button> : <span className="task-quick-done"><Icon name="check" size={15} />Concluída</span>}
+      {!state.done ? <button type="button" className="task-quick-complete" onClick={()=>finish()} disabled={!state.canComplete} title={state.blocker || 'Concluir tarefa'}><Icon name="check" size={15} />Concluir</button> : <span className="task-quick-done"><Icon name="check" size={15} />Concluída</span>}
       <button type="button" className="task-quick-open" onClick={() => onOpen?.(task)}>Abrir</button>
     </div>
+    <ClientContactActions client={client} record={task} kind="task" completed={state.done} compact/>
+    {!state.done&&state.canComplete&&client&&communication?.allowed?<button type="button" onClick={()=>finish(true)}>Concluir e preparar aviso</button>:null}
     {!state.done && completionHint ? <small className="task-quick-hint">Para concluir: {completionHint}.</small> : null}
   </div>
 }

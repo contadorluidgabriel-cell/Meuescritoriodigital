@@ -1,3 +1,4 @@
+import {ClientContactActions,useClientCommunication} from './ClientCommunication.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { today, uid } from '../lib/storage.js'
 import { obligationProgress, obligationStatuses } from '../lib/obligationUtils.js'
@@ -118,6 +119,8 @@ function QuantityFields({ selected, clientsById, linkedCompaniesById, quantities
 }
 
 function ClientDetailsModal({ obligation, clientsById, linkedCompaniesById, partners, focusClientId, onClose, onSave }) {
+  const communication=useClientCommunication()
+  const [noticeClient,setNoticeClient]=useState('')
   const [rows, setRows] = useState(() => structuredClone(obligation.clientes || []))
   const originalByKey = useMemo(() => new Map((obligation.clientes || []).map(link => [entityKey(inferLinkType(link, clientsById, linkedCompaniesById), link.clienteId), link])), [clientsById, linkedCompaniesById, obligation.clientes])
   const receiptEnabled = controlsReceipt(obligation)
@@ -140,7 +143,9 @@ function ClientDetailsModal({ obligation, clientsById, linkedCompaniesById, part
       if (normalizedRow.status !== 'Concluída') concluded = ''
       return { ...normalizedRow, concluidoEm: concluded }
     })
+    const selected=savedRows.find(r=>String(r.clienteId)===noticeClient&&inferLinkType(r,clientsById,linkedCompaniesById)==='client'&&r.status==='Concluída')
     onSave(savedRows)
+    if(selected&&communication?.allowed)communication.open(clientsById.get(noticeClient),{kind:'obligation',id:String(obligation.id)})
   }
 
   return <Modal title={obligation.nome} subtitle={`${due.mixed ? 'Vencimentos diferentes no registro antigo' : `Vencimento: ${formatDate(due.value)}`} · atualize a situação de cada CNPJ.`} onClose={onClose} wide><form className="obligation-client-form obligation-v2-details" onSubmit={submit}><div className="obligation-client-list">{rows.map(row => {
@@ -158,9 +163,11 @@ function ClientDetailsModal({ obligation, clientsById, linkedCompaniesById, part
         {receiptEnabled ? <Field label="Recibo / protocolo"><input value={row.recibo || ''} onChange={event => changeRow(row, { recibo: event.target.value })} placeholder="Número ou referência" /></Field> : null}
         {!linked && entity?.perfilAtendimento === 'Compartilhado' ? <><Field label="Responsabilidade"><select value={sharedResponsibility.compartilhadoResponsavel || 'Escritorio'} onChange={event => { const responsavel = event.target.value; changeRow(row, { compartilhadoResponsavel: responsavel, compartilhadoParceiroId: responsavel === 'Escritorio' ? '' : (sharedResponsibility.compartilhadoParceiroId || sharedPartnerIds[0] || '') }) }}><option value="Escritorio">Meu escritório</option><option value="Parceiro">Parceiro</option><option value="Ambos">Ambos</option></select></Field>{sharedResponsibility.compartilhadoResponsavel !== 'Escritorio' ? <Field label="Parceiro"><select value={sharedResponsibility.compartilhadoParceiroId || sharedPartnerIds[0] || ''} onChange={event => changeRow(row, { compartilhadoParceiroId: event.target.value })}>{sharedPartners.map(partner => <option value={partner.id} key={partner.id}>{partner.nome || partner.razao || 'Parceiro'}{partner.status === 'Inativo' ? ' (inativo)' : ''}</option>)}</select></Field> : null}</> : null}
       </div>
+      {!linked&&entity?<ClientContactActions client={entity} record={row} compact/>:null}
+      {!linked&&entity?.status==='Ativo'&&entity?.perfilAtendimento!=='Terceirizador'&&communication?.allowed&&(obligation.quantitativo?normalizedObligationLinkQuantity(row,true).status==='Concluída':row.status==='Concluída')?<label><input type="radio" name="prepareNoticeClient" checked={noticeClient===String(row.clienteId)} onChange={()=>setNoticeClient(String(row.clienteId))}/> Preparar aviso para este cliente ao salvar</label>:null}
       {row.concluidoEm ? <p>Concluída em {formatDate(row.concluidoEm)}</p> : null}
     </article>
-  })}</div><footer className="obligation-form-actions"><button type="button" onClick={onClose}>Cancelar</button><button className="primary">Salvar alterações</button></footer></form></Modal>
+  })}</div><footer className="obligation-form-actions"><button type="button" onClick={onClose}>Cancelar</button>{noticeClient&&<button type="button" onClick={()=>setNoticeClient('')}>Não preparar aviso</button>}<button className="primary">Salvar alterações</button></footer></form></Modal>
 }
 
 export default function ObligationsWorkspace({ office, update, sync, onNavigate, initialObligationId = '', initialClientId = '', openObligationRequest = 0, access }) {

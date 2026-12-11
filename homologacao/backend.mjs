@@ -5,6 +5,7 @@ import {generatePortalAlias, normalizePortalDocument, passwordIssue, matchesPort
   updatePortalPassword, verifyPortalPassword} from '../supabase/functions/_shared/portal-credentials.mjs'
 import {PORTAL_WORKSPACE_ID as office} from '../src/lib/portalScope.js'
 import {financePortalDocument} from './finance-portal.mjs'
+import {completedCommunicationSource} from '../src/lib/clientCommunication.js'
 import {NOTICE_PREFIX,groupKey,noticeMeta,normalizeNotice,noticeDay,noticeStatus,summarizeNotices,eligibleNoticeDirectory} from './notice-center.mjs'
 import {eligibleSources, permissionsFor, project, requestCategories, rows, text} from './projection.mjs'
 
@@ -143,13 +144,25 @@ export function createBackend(config,{syntheticDocuments=true}={}) {
       if(op==='notice-create'){
         const value=normalizeNotice(body.notice,today),ids=Array.isArray(body.recipients)?[...new Set(body.recipients)]:[]
         if(!value||!isUuid(body.group)||!ids.length||ids.length>250||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw bad('Revise o comunicado e selecione até 250 destinatários.')
-        const source=NOTICE_PREFIX+body.group
         for(const id of ids.sort())await lock(db,id)
-        const existing=await noticeRows(db)
-        if(existing.some(r=>r.source_id===source))throw bad('Comunicado já registrado. Atualize a lista.')
-        if(existing.length+ids.length>5000||ids.some(id=>existing.filter(r=>r.client_id===id).length>=200))throw bad('Limite de comunicados atingido.')
         const allowed=new Map((await noticeDirectory(db)).map(c=>[c.id,c.document]))
         if(ids.some(id=>!allowed.has(id)))throw bad('Os destinatários mudaram. Atualize a seleção.')
+        let source=NOTICE_PREFIX+body.group
+        if(body.completion!==undefined){
+          const work=body.completion,id=ids[0]
+          if(ids.length!==1||!work||typeof work.id!=='string'||value.meta.state!=='published'||value.meta.start!==today)throw bad('Revise a conclusão e o destinatário.')
+          const data=await workspaceData(db,id)
+          if(!data||data.document!==allowed.get(id)||!completedCommunicationSource(data.payload,id,work.kind,work.id))throw bad('A conclusão ainda não está confirmada na nuvem ou o vínculo não permite este aviso. Confira e sincronize o MED.')
+          const digest=hash(JSON.stringify([office,id,data.document,work.kind,work.id])).slice(0,32)
+          source=NOTICE_PREFIX+[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20)].join('-')
+        }
+        const existing=await noticeRows(db)
+        const duplicate=existing.filter(r=>r.source_id===source)
+        if(duplicate.length){
+          if(body.completion!==undefined&&duplicate.length===1&&duplicate[0].client_id===ids[0]&&duplicate[0].document_key===allowed.get(ids[0]))return {recipients:1,alreadySent:true}
+          throw bad('Comunicado já registrado. Atualize a lista.')
+        }
+        if(existing.length+ids.length>5000||ids.some(id=>existing.filter(r=>r.client_id===id).length>=200))throw bad('Limite de comunicados atingido.')
         for(const id of ids){
           await db.query('insert into '+tbl('notice_deliveries')+'(workspace_id,client_id,document_key,source_id,title,body) values($1,$2,$3,$4,$5,$6)',[office,id,allowed.get(id),source,value.title,JSON.stringify(value.meta)])
           if(value.meta.state==='published')await audit(db,id,owner.id,'publish')
