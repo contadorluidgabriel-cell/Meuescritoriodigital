@@ -1,4 +1,4 @@
-import {financeDisplayTotals,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary} from './presentation.mjs'
+import {financeDisplayTotals,financeByDueMonth,financeTiming,portalToday,visibleFinance,serviceProgress,portalModules,portalNavigation,portalHomeSummary} from './presentation.mjs'
 const root=document.getElementById('portal')
 const message=document.getElementById('message')
 const logout=document.getElementById('logout')
@@ -10,7 +10,8 @@ let account=null
 let selected=null
 let moreOpen=false
 let refreshId=0
-let financeStatus='all',financePeriod='all',financeTab='charges'
+let financeStatus='payable',financePeriod='all',financeTab='charges'
+let renderedDay=''
 
 function node(tag,text,props={}) {
   const element=document.createElement(tag)
@@ -47,7 +48,8 @@ function signIn(mode='login',activationCode='') {
   selected=null
   moreOpen=false
   document.body.classList.remove('portal-signed-in')
-  financeStatus='all'
+  financeStatus='payable'
+  renderedDay=''
   financePeriod='all'
   financeTab='charges'
   logout.hidden=true
@@ -127,15 +129,17 @@ function requestForm() {
   return form
 }
 function financeHeader(panel,records){
-  const totals=financeDisplayTotals(records)
-  panel.append(node('p','Resumo de todas as cobranças disponíveis',{className:'portal-muted'}))
+  const today=renderedDay||portalToday()
+  const totals=financeByDueMonth(records,today)
+  const month=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(today+'T12:00:00Z'))
+  panel.append(node('p','Resumo financeiro · '+month,{className:'portal-muted'}))
   const metrics=node('div',null,{className:'portal-metrics'})
-  for(const [label,value] of [['Saldo em aberto',totals.open],['Saldo vencido',totals.overdue],['Recebido',totals.received],['Cobranças não canceladas',totals.billed]]){
+  for(const [label,value] of [['A pagar neste mês',totals.current],['Em atraso',totals.overdue],['Próximos meses',totals.future],...(totals.undated>0?[['Sem vencimento informado',totals.undated]]:[])]){
     const metric=node('div',null,{className:'portal-metric'})
     metric.append(node('span',label),node('strong',currency.format(value)))
     metrics.append(metric)
   }
-  panel.append(metrics)
+  panel.append(metrics,node('p','A pagar neste mês: apenas vencimentos ainda não vencidos. Os atrasos estão separados. Cobranças futuras não compõem o valor a pagar neste mês.',{className:'portal-muted'}))
   const tabs=node('nav',null,{className:'finance-tabs'})
   tabs.setAttribute('aria-label','Seções financeiras')
   for(const [key,label] of [['charges','Cobranças'],['history','Histórico'],['contract','Serviços contratados']]){
@@ -146,7 +150,7 @@ function financeHeader(panel,records){
   if(financeTab!=='charges')return
   const filters=node('div',null,{className:'portal-filters'})
   const status=node('select')
-  for(const [value,label] of [['all','Todas'],['open','Em aberto'],['overdue','Vencidas'],['Quitado','Pagas'],['Cancelado','Canceladas']])status.append(node('option',label,{value}))
+  for(const [value,label] of [['payable','Mês atual e atrasos'],['current','A pagar neste mês'],['overdue','Em atraso'],['future','Próximos meses'],['undated','Sem vencimento'],['Quitado','Pagas'],['Cancelado','Canceladas'],['all','Todas']])status.append(node('option',label,{value}))
   status.value=financeStatus
   const period=node('select')
   period.append(node('option','Todas',{value:'all'}))
@@ -161,17 +165,20 @@ function financeHeader(panel,records){
 function financeStatusLabel(item){
   if(item.status==='Cancelado')return 'Cancelada'
   if(item.status==='Quitado')return 'Paga'
-  if(item.status==='Parcial')return item.overdue?'Pagamento parcial · Em atraso':'Pagamento parcial'
-  return item.overdue?'Em atraso':'Aguardando pagamento'
+  const timing=financeTiming(item,renderedDay||portalToday())
+  if(timing==='future')return item.status==='Parcial'?'Pagamento parcial · Mês futuro':'Cobrança futura'
+  if(timing==='undated')return 'Sem vencimento informado'
+  if(item.status==='Parcial')return timing==='overdue'?'Pagamento parcial · Em atraso':'Pagamento parcial'
+  return timing==='overdue'?'Em atraso':'Aguardando pagamento'
 }
 function financeCard(item){
   const entry=node('article',null,{className:'finance-charge'})
   const heading=node('div',null,{className:'finance-charge-heading'})
-  const status=node('span',financeStatusLabel(item),{className:'finance-state '+(item.status==='Quitado'?'paid':item.status==='Cancelado'?'neutral':item.overdue?'late':'pending')})
+  const status=node('span',financeStatusLabel(item),{className:'finance-state '+(item.status==='Quitado'?'paid':item.status==='Cancelado'?'neutral':financeTiming(item,renderedDay||portalToday())==='overdue'?'late':'pending')})
   heading.append(node('h3',item.description),status)
   entry.append(heading,node('p',(item.competence?'Competência: '+item.competence.split('-').reverse().join('/')+' · ':'')+'Vencimento: '+date(item.due),{className:'portal-muted'}))
   const amount=node('div',null,{className:'finance-amount'})
-  amount.append(node('span',item.status==='Quitado'?'Total pago':item.status==='Cancelado'?'Valor cancelado':'Saldo a pagar'),node('strong',currency.format(item.status==='Quitado'?item.cash:item.status==='Cancelado'?item.total:item.balance)))
+  amount.append(node('span',item.status==='Quitado'?'Total pago':item.status==='Cancelado'?'Valor cancelado':financeTiming(item,renderedDay||portalToday())==='future'?'Saldo futuro':'Saldo a pagar'),node('strong',currency.format(item.status==='Quitado'?item.cash:item.status==='Cancelado'?item.total:item.balance)))
   entry.append(amount)
   const details=node('details',null,{className:'portal-history'})
   details.append(node('summary','Detalhamento da cobrança'))
@@ -185,7 +192,7 @@ function financeCard(item){
   const pix=account.financePix
   if(item.balance>0&&item.status!=='Cancelado'&&item.status!=='Quitado'&&pix?.key){
     const pay=node('details',null,{className:'finance-pix'})
-    pay.append(node('summary','Pagar via PIX'),node('p','Chave e-mail: '+pix.key),node('p','Beneficiário: '+pix.name),node('p','Instituição: '+pix.bank))
+    pay.append(node('summary',financeTiming(item,renderedDay||portalToday())==='future'?'Antecipar via PIX':'Pagar via PIX'),node('p','Chave e-mail: '+pix.key),node('p','Beneficiário: '+pix.name),node('p','Instituição: '+pix.bank))
     const copy=button('Copiar chave PIX',async()=>{try{await navigator.clipboard.writeText(pix.key);say('Chave PIX copiada.')}catch{say('Não foi possível copiar. Selecione a chave PIX e copie manualmente.')}})
     copy.className='finance-copy'
     pay.append(copy,node('p','Confira o beneficiário antes de pagar. A baixa é realizada pelo escritório no MED.',{className:'portal-muted'}))
@@ -225,8 +232,9 @@ function glyph(key){
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false')
  path.setAttribute('d',iconPaths[key]||iconPaths.arrow);svg.append(path);return svg
 }
-async function navigate(key){
+async function navigate(key,filter){
  if(!portalNavigation(account?.permissions).includes(key))return
+ if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges'}
  selected=key;moreOpen=false;say();await refresh()
  root.querySelector('.portal-panel h2, .company-title')?.focus()
 }
@@ -287,17 +295,17 @@ function companyHome(){
  if(c.regime)tags.append(node('span',c.regime))
  hero.append(tags,node('p','Informações do cadastro do escritório, não consulta à Receita Federal.',{className:'company-disclaimer'}))
  wrap.append(hero)
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem'}).format(new Date())
+ const today=renderedDay||portalToday()
  const summary=portalHomeSummary(account,today)
  if(summary.length){
   const section=node('section',null,{className:'company-overview'})
   section.append(node('h3','Seu escritório em resumo'))
   const cards=node('div',null,{className:'company-summary-grid'})
   for(const item of summary){
-   const control=button('',()=>navigate(item.key));control.className='company-summary-card'
+   const control=button('',()=>navigate(item.key,item.filter));control.className='company-summary-card'
    const top=node('div',null,{className:'company-summary-top'});top.append(glyph(item.key),glyph('arrow'))
    const value=item.kind==='money'?currency.format(item.value):item.kind==='date'?(item.value?date(item.value):'Sem prazo'):String(item.value)
-   control.append(top,node('span',item.label,{className:'company-summary-label'}),node('strong',value),node('small',item.detail));control.setAttribute('aria-label','Abrir '+labels[item.key]);cards.append(control)
+   control.append(top,node('span',item.label,{className:'company-summary-label'}),node('strong',value),node('small',item.detail));control.setAttribute('aria-label','Abrir '+labels[item.key]+(item.key==='finance'?' — '+item.label:''));cards.append(control)
   }
   section.append(cards);wrap.append(section)
  }
@@ -309,6 +317,7 @@ function companyHome(){
 }
 function render() {
   logout.hidden=false
+  renderedDay=portalToday()
   document.body.classList.add('portal-signed-in')
   const modules=portalNavigation(account.permissions)
   if(!modules.includes(selected))selected='company'
@@ -322,7 +331,7 @@ function render() {
   panel.append(intro)
   const records=Array.isArray(account[selected])?account[selected]:[]
   if(selected==='finance')financeHeader(panel,records)
-  const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod):[]):records
+  const visible=selected==='finance'?(financeTab==='charges'?visibleFinance(records,financeStatus,financePeriod,renderedDay):[]):records
   if(selected==='finance'&&financeTab!=='charges')financeExtras(panel,records)
   for(const item of visible) {
     if(selected==='finance') {
@@ -391,6 +400,11 @@ logout.addEventListener('click',async()=>{
   catch(error) {say(error.message)}
 })
 window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();void refresh()}})
+// Reclassify a long-lived PWA session after midnight in Belém without editing MED records.
+function checkCivilDay(){if(account&&renderedDay!==portalToday()&&!document.hidden)void refresh()}
+window.addEventListener('focus',checkCivilDay)
+document.addEventListener('visibilitychange',checkCivilDay)
+setInterval(checkCivilDay,60000)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const activationCode=fragment.get('primeiro-acesso')
 if(fragment.has('primeiro-acesso')) history.replaceState(history.state,'',location.pathname+location.search)

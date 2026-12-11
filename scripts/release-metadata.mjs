@@ -18,7 +18,7 @@ export function resolveSourceCommit({ env = process.env, readGit = () => execFil
 export function releaseMetadata(application, options) {
   if (!['med', 'portal-cliente'].includes(application)) throw new Error('Aplicação desconhecida.')
   const { version } = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Versão de release inválida.')
+  if (!/^\d+\.\d+\.\d+(?:-hotfix\.[1-9]\d*)?$/.test(version)) throw new Error('Versão de release inválida.')
   return { version, application, sourceCommit: resolveSourceCommit(options) }
 }
 

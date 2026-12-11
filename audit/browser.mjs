@@ -460,9 +460,11 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
  const errors=[],external=[]
  page.on('pageerror',e=>errors.push(e.message))
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4179/'))external.push(r.url())})
+ await page.clock.setFixedTime(new Date('2026-12-11T12:00:00Z'))
  const overview={client:{name:'Cliente sintético',type:'PJ',document:'12.345.678/0001-90',tradeName:'Empresa de exemplo',regime:'MEI',activity:'Comércio',officeStatus:'Ativo',since:'2026-01-01'},permissions:{finance:true,services:true,documents:true,agenda:false,notices:false,requests:false},finance:[
   {description:'Honorários contábeis',competence:'2026-12',due:'2026-12-20',total:800,cash:130,balance:670,status:'Parcial',overdue:true,id:'f1',invoiceAvailable:true,payments:[{date:'2026-12-03',value:130}]},
-  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]}
+  {description:'Serviço avulso',competence:'2026-11',due:'2026-11-20',total:150,cash:150,balance:0,status:'Quitado',overdue:false,id:'f2',receiptAvailable:true,payments:[{date:'2026-11-20',value:150}]},
+  {description:'Cobrança janeiro',competence:'2026-12',due:'2027-01-15',total:250,cash:0,balance:250,status:'Pendente',overdue:false,id:'f3',invoiceAvailable:true,payments:[]}
  ],financePix:{key:'pix@exemplo.invalid',name:'Beneficiário fictício',bank:'Banco fictício'},financeContract:{description:'Honorários contábeis',periodicity:'Mensal',value:250},services:[{title:'Serviço de exemplo',status:'Em andamento',description:'Acompanhamento de exemplo',progress:50}],documents:[],driveFolderUrl:'https://drive.google.com/drive/folders/pasta-sintetica',agenda:[],notices:[],requests:[],reminders:[]}
  await page.route('**/api/portal/overview',route=>route.fulfill({json:overview}))
  try{
@@ -471,6 +473,8 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   assert(await page.getByRole('button',{name:'Agenda',exact:true}).count()===0,'unauthorized module shown')
   assert(await page.getByRole('heading',{name:'Minha Empresa',exact:true}).isVisible(),'home not default')
   assert(await page.getByText('12.345.678/0001-90',{exact:true}).isVisible(),'CNPJ missing')
+  assert((await page.getByRole('button',{name:'Abrir Financeiro — A pagar neste mês',exact:true}).innerText()).includes('670,00'),'home includes future debt')
+  assert((await page.getByRole('button',{name:'Abrir Financeiro — Em atraso',exact:true}).innerText()).includes('0,00'),'home overdue wrong')
   assert(await page.getByRole('button',{name:'Obrigações',exact:true}).count()===0,'obligations without agenda permission')
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844})
@@ -483,6 +487,13 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'V16 finance overflow '+width)
    await page.screenshot({path:'audit-screenshots/v16-portal-finance-'+width+'.png',fullPage:true})
   }
+  assert(await page.getByRole('heading',{name:'Cobrança janeiro',exact:true}).count()===0,'future charge in current list')
+  const monthMetric=page.locator('.portal-metric').filter({hasText:'A pagar neste mês'})
+  assert((await monthMetric.innerText()).includes('670,00'),'finance current total includes future debt')
+  await page.getByLabel('Situação',{exact:true}).selectOption('future')
+  await page.getByRole('heading',{name:'Cobrança janeiro',exact:true}).waitFor()
+  assert(await page.getByText('Cobrança futura',{exact:true}).count()===1,'future label absent')
+  await page.getByLabel('Situação',{exact:true}).selectOption('payable')
   await page.getByText('Pagar via PIX',{exact:true}).click()
   await page.getByRole('button',{name:'Copiar chave PIX'}).waitFor()
   await page.getByRole('button',{name:'Histórico',exact:true}).click()
@@ -509,10 +520,14 @@ await check('V16 client portal presentation: authorized synthetic overview at fo
   await page.getByRole('progressbar',{name:'Progresso de Serviço de exemplo'}).waitFor()
   await page.getByRole('button',{name:'Minha Empresa',exact:true}).click()
   await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  await page.clock.setFixedTime(new Date('2027-01-01T03:00:00Z'))
+  await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
+  assert((await page.getByRole('button',{name:'Abrir Financeiro — A pagar neste mês',exact:true}).innerText()).includes('250,00'),'January rollover wrong')
+  assert((await page.getByRole('button',{name:'Abrir Financeiro — Em atraso',exact:true}).innerText()).includes('670,00'),'December overdue missing')
   overview.permissions={agenda:true};overview.obligations=[{id:'ob',title:'Obrigação de exemplo',status:'Pendente',due:'2026-12-20',competence:'2026-12'}];overview.agenda=[{title:'Obrigação de exemplo',category:'Obrigação',date:'2026-12-20',status:'unknown'}]
   await page.reload();await page.getByRole('heading',{name:'Minha Empresa',exact:true}).waitFor()
   assert(await page.getByRole('button',{name:'Financeiro',exact:true}).count()===0,'revoked finance nav shown')
-  assert(await page.getByRole('button',{name:'Abrir Financeiro',exact:true}).count()===0,'revoked finance summary shown')
+  assert(await page.getByRole('button',{name:/^Abrir Financeiro/}).count()===0,'revoked finance summary shown')
   await page.getByRole('button',{name:'Mais',exact:true}).click()
   await page.getByRole('button',{name:'Obrigações',exact:true}).click()
   await page.getByRole('heading',{name:'Obrigação de exemplo',exact:true}).waitFor()
