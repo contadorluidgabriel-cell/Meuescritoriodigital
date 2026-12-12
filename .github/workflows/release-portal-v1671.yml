@@ -1,0 +1,88 @@
+name: Portal V16.7.1 - Preparação isolada
+on:
+  push:
+    branches: [med-v16-7-1-release]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: eb0ee473b33520ccb1e88e477b20e2e7657d7da3
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Validar migração em PostgreSQL descartável
+        env:
+          PGPASSWORD: isolated_test_only
+        run: |
+          test "$(git rev-parse HEAD)" = "eb0ee473b33520ccb1e88e477b20e2e7657d7da3"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create role service_role;
+          create role med_portal_runtime;
+          create schema med_security;
+          grant usage on schema med_security to anon,authenticated,service_role,med_portal_runtime;
+          create table med_security.portal_v16_accounts(workspace_id uuid,client_id text,primary key(workspace_id,client_id));
+          insert into med_security.portal_v16_accounts values ('00000000-0000-4000-8000-000000000001','fixture');
+          SQL
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f homologacao/push-devices.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if has_table_privilege('anon','med_security.portal_v16_push_devices','SELECT') or has_table_privilege('authenticated','med_security.portal_v16_push_devices','SELECT') or has_table_privilege('service_role','med_security.portal_v16_push_devices','SELECT') then raise exception 'Unexpected public access'; end if;
+            if not (select relrowsecurity from pg_class where oid='med_security.portal_v16_push_devices'::regclass) then raise exception 'RLS missing'; end if;
+          end $$;
+          set role med_portal_runtime;
+          insert into med_security.portal_v16_push_devices values ('https://fcm.googleapis.com/fcm/send/fixture','00000000-0000-4000-8000-000000000001','fixture','fixture-document','00000000-0000-4000-8000-000000000002',now()+interval '90 days');
+          update med_security.portal_v16_push_devices set expires_at=now()+interval '1 day';
+          select count(*) from med_security.portal_v16_push_devices;
+          reset role;
+          delete from med_security.portal_v16_accounts where client_id='fixture';
+          do $$ begin if exists(select 1 from med_security.portal_v16_push_devices) then raise exception 'Cascade failed'; end if; end $$;
+          SQL
+          echo MIGRATION_ISOLATED_OK
+      - name: Instalar dependências
+        run: |
+          node scripts/restore-lockfile.mjs
+          npx -y pnpm@11.19.0 install --frozen-lockfile
+          npm ci --prefix homologacao
+      - name: Empacotar versão auditada
+        run: |
+          node homologacao/release/build.mjs "$RUNNER_TEMP/med-portal-release"
+          python3 - <<'PY'
+          import os, pathlib, json, hashlib, base64
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'med-portal-release'
+          meta=json.loads((root/'public/release.json').read_text())
+          assert meta=={'version':'16.7.1','application':'portal-cliente','sourceCommit':'eb0ee473b33520ccb1e88e477b20e2e7657d7da3'},meta
+          allowed={'public/index.html','public/homologacao.css','public/homologacao.js','public/presentation.mjs','public/sw.js','public/portal/auth-preview.css','public/portal/icon-192.png','public/portal/icon-512.png','public/portal/sw.js','public/manifest.webmanifest','public/release.json','package.json','vercel.json','api/portal/[route].mjs'}
+          files={p.relative_to(root).as_posix():p for p in root.rglob('*') if p.is_file()}
+          assert set(files)==allowed, sorted(files)
+          # Package is generated solely from the public pinned source, without production secrets.
+          for name,p in sorted(files.items()):
+              data=p.read_bytes()
+              assert 0<len(data)<2_000_000
+              encoded=base64.b64encode(data).decode()
+              chunks=[encoded[i:i+3072] for i in range(0,len(encoded),3072)]
+              print('PORTAL_FILE',name,len(data),len(chunks),hashlib.sha256(data).hexdigest())
+              for i,chunk in enumerate(chunks): print('PORTAL_PACKAGE',name,i,chunk)
+          print('PORTAL_RELEASE_OK',meta['sourceCommit'],len(files))
+          PY
