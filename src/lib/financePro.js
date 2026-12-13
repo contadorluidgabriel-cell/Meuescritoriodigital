@@ -59,6 +59,7 @@ export function effectiveChargeStatus(charge = {}, day = '') {
 }
 
 export function paymentError(charge = {}, payment = {}) {
+  if (isCanceled(charge.status)) return 'Não é possível registrar baixa em cobrança cancelada.'
   const current = paymentSummary(charge)
   const received = money(payment.valorRecebido)
   const discount = money(payment.desconto)
@@ -87,13 +88,16 @@ export function addPaymentToCharge(charge = {}, payment = {}, makeId = () => `pa
 
 export function removePaymentFromCharge(charge = {}, paymentId = '', day = '') {
   if(charge.compartilhadoAcertoPagamento||(charge.compartilhadoAcertos||[]).some(r=>!r.voidedAt))throw Error('Corrija o acerto registrado antes de estornar a baixa do cliente.')
-  const payments = (charge.pagamentos || []).filter(item => String(item.id) !== String(paymentId))
-  const next = { ...charge, pagamentos: payments, status: payments.length ? charge.status : 'Pendente', recebidoEm: '' }
+  const existing = chargePayments(charge)
+  if (!existing.some(item => String(item.id) === String(paymentId))) return charge
+  const payments = existing.filter(item => String(item.id) !== String(paymentId))
+  const canceled = isCanceled(charge.status)
+  const next = { ...charge, pagamentos: payments, status: canceled ? 'Cancelado' : payments.length ? charge.status : 'Pendente', recebidoEm: '' }
   const summary = paymentSummary(next)
-  next.status = effectiveChargeStatus({ ...next, status: summary.balance <= 0.009 && summary.total > 0 ? 'Recebido' : 'Pendente' }, day)
+  next.status = effectiveChargeStatus({ ...next, status: canceled ? 'Cancelado' : summary.balance <= 0.009 && summary.total > 0 ? 'Recebido' : 'Pendente' }, day)
   next.recebidoEm = next.status === 'Recebido' ? summary.lastPaymentDate : ''
   next.valorRecebido = summary.receivedCash
-  next.saldo = summary.balance
+  next.saldo = canceled ? 0 : summary.balance
   return next
 }
 
