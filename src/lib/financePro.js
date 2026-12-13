@@ -128,6 +128,9 @@ function sharedInstallmentMatrix(base = {}, installmentValues = []) {
   ]
   const remaining = participants.map(item => cents(item.valor))
   const totalCents = installmentValues.reduce((sum, value) => sum + cents(value), 0)
+  if (!Number.isSafeInteger(totalCents) || !remaining.every(Number.isSafeInteger) || remaining.reduce((sum, value) => sum + value, 0) !== totalCents) {
+    throw new Error('A soma do rateio deve corresponder ao valor da cobrança antes do parcelamento.')
+  }
   return installmentValues.map((installment, index) => {
     const installmentCents = cents(installment)
     let row
@@ -138,7 +141,12 @@ function sharedInstallmentMatrix(base = {}, installmentValues = []) {
       row = participants.map((participant, participantIndex) => {
         if (participantIndex === participants.length - 1) return rowRemaining
         const calculated = totalCents > 0 ? Math.round(cents(participant.valor) * installmentCents / totalCents) : 0
-        const value = Math.min(remaining[participantIndex], Math.max(0, calculated), rowRemaining)
+        // Preserve the intended proportional rounding, but reserve enough capacity
+        // for the remaining participants. No participant can exceed its total.
+        const laterCapacity = remaining.slice(participantIndex + 1).reduce((sum, value) => sum + value, 0)
+        const minimum = Math.max(0, rowRemaining - laterCapacity)
+        const maximum = Math.min(remaining[participantIndex], rowRemaining)
+        const value = Math.max(minimum, Math.min(maximum, Math.max(0, calculated)))
         rowRemaining -= value
         return value
       })
