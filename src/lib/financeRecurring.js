@@ -1,4 +1,4 @@
-import { monthlyFeeForCompetence } from './financeEditing.js'
+import { monthlyFeeForCompetence, rescaleShared } from './financeEditing.js'
 import { normalizedSharedClientFields, SETTLEMENT_PENDING } from './sharedWork.js'
 
 const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'
@@ -49,7 +49,13 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
       }
 
       if (client?.perfilAtendimento !== 'Compartilhado') return base
-      const shared = normalizedSharedClientFields({ ...client, mensalidade: monthlyValue })
+      // The stored split describes the current monthly fee. A historical fee
+      // must not inherit amounts that add up to the new fee after a price change.
+      const currentFee = Number(client.mensalidade ?? client.honorario ?? 0)
+      const current = normalizedSharedClientFields({ ...client, mensalidade: currentFee > 0 ? currentFee : monthlyValue })
+      const shared = currentFee > 0 && Math.round(currentFee * 100) !== Math.round(monthlyValue * 100)
+        ? rescaleShared({ ...current, compartilhado: true, valor: currentFee }, monthlyValue)
+        : current
       return {
         ...base,
         compartilhado: true,
