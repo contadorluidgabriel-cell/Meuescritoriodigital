@@ -56,3 +56,56 @@ test('partial payment and reversal reconcile MED and Portal',()=>{
  assert.equal(portal(reversed).balance,300)
  assert.equal(portal(reversed).cash,0)
 })
+
+import {buildMissingRecurringCharges} from '../src/lib/financeRecurring.js'
+import {applyFeeAdjustment} from '../src/lib/financeEditing.js'
+import {reconcileProcessCancellationFinance,processCancellationSummary} from '../src/lib/processCancellation.js'
+import {settlementEntries} from '../src/lib/sharedWork.js'
+test('canceled process retains actual cash until reversal and cannot create new debt',()=>{
+ const base={id:'charge-a',clienteId:'a',origemTipo:'Processo',origemId:'proc',valor:300,vencimento:'2026-12-10',status:'Pendente'}
+ const paid=addPaymentToCharge(base,{id:'p1',data:'2026-12-01',valorRecebido:100})
+ const process={id:'proc',status:'Cancelado',financeiroValor:300,cancelamentoValorDevido:0,cancelamentoData:'2026-12-13'}
+ const canceled=reconcileProcessCancellationFinance([paid],process).finance[0]
+ assert.equal(canceled.status,'Cancelado')
+ assert.equal(paymentSummary(canceled).receivedCash,100)
+ assert.equal(processCancellationSummary(process,[canceled]).balance,0)
+ assert.throws(()=>addPaymentToCharge(canceled,{data:'2026-12-13',valorRecebido:10}),/cancelada/)
+ const reverted=removePaymentFromCharge(canceled,'p1','2026-12-13')
+ assert.equal(reverted.status,'Cancelado')
+ assert.equal(reverted.saldo,0)
+ assert.equal(paymentSummary(reverted).receivedCash,0)
+ const portal=financePortalData({client_id:'a',permissions:{finance:true}},{client:{razao:'Fixture'},payload:{med_financeiro:[reverted]}},'2026-12-13').finance[0]
+ assert.equal(portal.balance,0)
+ assert.equal(portal.pixAvailable,false)
+ assert.equal(portal.invoiceAvailable,false)
+ assert.equal(reconcileProcessCancellationFinance([reverted],process).changed,false)
+})
+test('invalid reversal id does not silently remove a legacy receipt; explicit legacy reversal works',()=>{
+ const legacy={id:'l',valor:200,status:'Recebido',recebidoEm:'2026-12-01'}
+ assert.equal(removePaymentFromCharge(legacy,'missing'),legacy)
+ const reversed=removePaymentFromCharge(legacy,'legacy-l','2026-12-13')
+ assert.equal(reversed.status,'Pendente')
+ assert.equal(reversed.saldo,200)
+ assert.equal(paymentSummary(reversed).receivedCash,0)
+})
+test('historical recurring shared fees conserve the amount and do not duplicate charges',()=>{
+ const initial={id:'a',razao:'Fixture',status:'Ativo',relacionamento:'Recorrente',mensalidade:300,vencimento:31,perfilAtendimento:'Compartilhado',parceiroIds:['p'],parceiroId:'p',compartilhadoRecebedor:'Escritorio',compartilhadoMinhaParte:200,compartilhadoPartesParceiros:[{parceiroId:'p',valor:100}],compartilhadoParceiroParte:100}
+ const client=applyFeeAdjustment(initial,{valor:450,competenciaInicio:'2027-01'})
+ const old=buildMissingRecurringCharges({clients:[client],competence:'2026-12'})[0]
+ const next=buildMissingRecurringCharges({clients:[client],competence:'2027-02'})[0]
+ assert.equal(old.valor,300)
+ assert.equal(old.compartilhadoMinhaParte,200)
+ assert.equal(old.compartilhadoPartesParceiros[0].valor,100)
+ assert.equal(next.valor,450)
+ assert.equal(next.compartilhadoMinhaParte,300)
+ assert.equal(next.compartilhadoPartesParceiros[0].valor,150)
+ assert.equal(next.vencimento,'2027-02-28')
+ assert.equal(buildMissingRecurringCharges({clients:[client],finance:[old],competence:'2026-12'}).length,0)
+ const paid=addPaymentToCharge(old,{data:'2026-12-13',valorRecebido:150})
+ assert.deepEqual(settlementEntries(paid,client).map(x=>[x.parceiroId,x.valor]),[['p',50]])
+})
+test('posted partner settlement prevents reversing customer payment before reconciliation',()=>{
+ const charge={id:'c',valor:200,status:'Recebido',pagamentos:[{id:'p',data:'2026-12-01',valorRecebido:200}],compartilhado:true,compartilhadoAcertos:[{parceiroId:'p',tipo:'aPagar',valor:50}]}
+ assert.throws(()=>removePaymentFromCharge(charge,'p'),/Corrija o acerto/)
+ assert.equal(paymentSummary(charge).receivedCash,200)
+})
