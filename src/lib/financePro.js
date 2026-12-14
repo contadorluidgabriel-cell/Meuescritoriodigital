@@ -58,6 +58,13 @@ export function effectiveChargeStatus(charge = {}, day = '') {
   return 'Pendente'
 }
 
+// Preserve source and audit trail of process charges, canceled charges and settlements.
+export function chargeDeletionError(charge = {}) {
+  if (String(charge.origemTipo || '').toLowerCase() === 'processo' && charge.origemId) return 'Cobrança vinculada a processo. Use o cancelamento do processo para ajustar o saldo.'
+  if (isCanceled(charge.status) || chargePayments(charge).length || charge.compartilhadoAcertoPagamento || (Array.isArray(charge.compartilhadoAcertos) && charge.compartilhadoAcertos.length)) return 'Não é possível excluir cobrança com baixa, cancelamento ou repasse: preserve o histórico financeiro.'
+  return ''
+}
+
 export function paymentError(charge = {}, payment = {}) {
   if (isCanceled(charge.status)) return 'Não é possível registrar baixa em cobrança cancelada.'
   const current = paymentSummary(charge)
