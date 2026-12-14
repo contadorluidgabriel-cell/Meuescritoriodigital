@@ -608,6 +608,30 @@ await check('Portal navigation stays responsive on slow network and authorizatio
   assert(!errors.length,'runtime errors '+errors.join('; '))
  }finally{hold=false;release?.();await page.close()}
 })
+await check('V16.8.6 Portal recovers valid session after temporary overview error, but not revocation',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ let status=200,requests=0,logins=0
+ const overview={client:{name:'Cliente recuperação sintético',type:'PJ'},permissions:{finance:true},finance:[],services:[],documents:[],agenda:[],notices:[],reminders:[]}
+ await page.clock.install({time:new Date('2026-12-13T12:00:00Z')})
+ await page.route('**/api/portal/login',r=>{logins++;return r.fulfill({status:401,json:{error:'Login inesperado'}})})
+ await page.route('**/api/portal/overview',r=>{requests++;return r.fulfill(status===200?{json:overview}:{status,json:{error:'Indisponível'}})})
+ try{
+  await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
+  await page.getByRole('heading',{name:'Cliente recuperação sintético'}).waitFor()
+  status=503;await page.clock.fastForward(16000)
+  await page.getByRole('heading',{name:'Reconectar ao portal'}).waitFor()
+  assert(await page.getByText('Cliente recuperação sintético',{exact:true}).count()===0,'private data survived failed authorization')
+  status=200;await page.clock.fastForward(6000)
+  await page.getByRole('heading',{name:'Cliente recuperação sintético'}).waitFor()
+  assert(logins===0,'recovery requested credentials unnecessarily')
+  status=401;await page.clock.fastForward(16000)
+  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  const count=requests;await page.clock.fastForward(20000)
+  assert(requests===count,'revoked session retried automatically')
+  assert(!errors.length,'runtime errors '+errors.join('; '))
+ }finally{await page.close()}
+})
 await check('V16.5.4 agenda month navigation, permissions, categories and bounded large list',async()=>{
  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'})
  const errors=[];page.on('pageerror',e=>errors.push(e.message))
@@ -779,8 +803,10 @@ await check('V16.6.0 delayed finance download is discarded after logout and offl
   assert(await page.getByText('Cobrança sintética',{exact:true}).count()===0,'stale private DOM')
   loggedOut=false;await page.reload();await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
-  await page.getByRole('heading',{name:'Entrar no portal'}).waitFor()
+  await page.getByRole('heading',{name:'Reconectar ao portal'}).waitFor()
   assert(await page.getByText('Cliente auditoria sintético',{exact:true}).count()===0,'offline retained private DOM')
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await page.getByRole('heading',{name:'Cliente auditoria sintético'}).waitFor()
  }finally{resolveDownload?.();await page.close()}
 })
 await check('V16.6.0 PWA registers worker and offline navigation renders no customer data',async()=>{
