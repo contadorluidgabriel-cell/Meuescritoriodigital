@@ -52,7 +52,9 @@ export function applySyncRecoveryV143(root){
   s=replace(s,"    dirtyVersion.current += 1\n    return draft\n  }), [])","    dirtyVersion.current += 1\n    installOffice(draft)\n  }, [installOffice])")
   s=replace(s,"    if (!id || id === workspaceIdRef.current) return\n    clearSyncRetry()","    if (!id || id === workspaceIdRef.current) return\n    if(dirtyVersion.current>syncedVersion.current||activeSave.current){setSync('Sincronize as alterações antes de trocar de escritório.');return}\n    clearSyncRetry()")
   s=replace(s,"    if (!workspaceIdRef.current || dirtyVersion.current > syncedVersion.current) return false\n    const result = await loadWorkspace(workspaceIdRef.current)","    if (!workspaceIdRef.current || dirtyVersion.current > syncedVersion.current || !cloudWriteAllowed.current) return false\n    const start=generation.current,workspaceId=workspaceIdRef.current\n    const result = await loadWorkspace(workspaceId)\n    if(start!==generation.current||workspaceId!==workspaceIdRef.current||dirtyVersion.current>syncedVersion.current)return false")
-  s=replace(s,"  return { office, update, ready, sync, access, switchWorkspace, refreshWorkspace }",`  const downloadSyncBackup=useCallback(()=>downloadOfficeRecovery(officeRef.current,workspaceIdRef.current),[])
+  s=replace(s,"  return { office, update, ready, sync, access, switchWorkspace, refreshWorkspace }",`  const downloadSyncBackup=useCallback(()=>{
+    return downloadOfficeRecovery(officeRef.current,workspaceIdRef.current)
+  },[])
   const recoverCloud=useCallback(async()=>{
     if(!window.confirm('Os dados locais serão mantidos em uma cópia de recuperação, mas esta sessão passará a exibir os dados da nuvem. Confirma?'))return
     const scope=storageScopeRef.current,workspace=workspaceIdRef.current,start=generation.current
