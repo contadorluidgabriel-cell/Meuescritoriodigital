@@ -28,7 +28,7 @@ export function taskCompetenciaError(task = {}) {
 export function nextTaskDue(date, recurrence, anchorDay = 0) {
   const source = date || today()
   const next = new Date(`${source}T12:00:00`)
-  if (Number.isNaN(next.getTime())) return ''
+  if (Number.isNaN(next.getTime()) || today(next) !== source) return ''
   const value = normalizeRecurrence(recurrence)
   const sourceDay = next.getDate()
   const wantedDay = Math.max(1, Math.min(31, Number(anchorDay) || sourceDay))
@@ -58,7 +58,7 @@ export function nextTaskDue(date, recurrence, anchorDay = 0) {
     next.setMonth(month)
     next.setDate(Math.min(wantedDay, new Date(next.getFullYear(), month + 1, 0).getDate()))
   } else return ''
-  return next.toISOString().slice(0, 10)
+  return today(next)
 }
 
 export function nextTaskCompetencia(competencia, recurrence, autoAdvance = true) {
@@ -96,9 +96,9 @@ function recurringOccurrenceExists(tasks = [], source = {}, due = '', competenci
 
 function recurrenceCutoff(recurrence, day = today()) {
   const current = new Date(`${day}T12:00:00`)
-  if (Number.isNaN(current.getTime())) return day
+  if (Number.isNaN(current.getTime()) || today(current) !== day) return ''
   if (competenciaStepMonths(recurrence) > 0) {
-    return new Date(current.getFullYear(), current.getMonth() + 1, 0, 12).toISOString().slice(0, 10)
+    return today(new Date(current.getFullYear(), current.getMonth() + 1, 0, 12))
   }
   return day
 }
