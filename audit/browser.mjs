@@ -1082,6 +1082,38 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
  }finally{await context.close()}
 })
 
+await check('V16.8.7 production bundle loads sign-in without downloading deferred office modules',async()=>{
+ const {resolve,extname,sep}=await import('node:path')
+ const base=resolve('dist'),mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'}
+ const server=createServer((req,res)=>{
+  try{
+   const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname)
+   const file=resolve(base,'.'+(pathname==='/'?'/index.html':pathname))
+   if(!file.startsWith(base+sep)){res.writeHead(403);res.end();return}
+   const bytes=readFileSync(file)
+   res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-store'})
+   res.end(bytes)
+  }catch{res.writeHead(404);res.end()}
+ })
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ const origin='http://127.0.0.1:'+server.address().port
+ const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
+ const page=await context.newPage(),errors=[],scripts=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ page.on('request',r=>{if(r.url().startsWith(origin+'/assets/')&&r.resourceType()==='script')scripts.push(r.url())})
+ await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort())
+ try{
+  await page.goto(origin+'/',{waitUntil:'domcontentloaded'})
+  await page.locator('input[type=email]').waitFor()
+  await page.locator('input[type=password]').waitFor()
+  assert(scripts.length>0,'compiled entry not observed')
+  assert(!scripts.some(url=>/\/(ClientsReact|TasksReact|CalendarReact|ObligationsWorkspaceEntry|LegacyModule|NativeSettings|TeamManagement|PartnerFinanceView|FinanceReact|ProcessesReact)-/.test(url)),'deferred module loaded before authentication')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'compiled login overflows')
+  assert(!errors.length,'compiled runtime '+errors.join('; '))
+  console.log('PRODUCTION_ENTRY_OK '+JSON.stringify({scripts:scripts.length}))
+ }finally{await context.close();await new Promise(resolve=>server.close(resolve))}
+})
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
