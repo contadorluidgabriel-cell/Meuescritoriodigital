@@ -101,9 +101,10 @@ export function applyPartnerAccountingPatch(root) {
 
   const receivablePath = `${root}src/components/FinanceProReact.jsx`
   let receivables = readFileSync(receivablePath, 'utf8')
+  if (!receivables.includes('import { chargeDeletionError }')) receivables = "import { chargeDeletionError } from '../lib/financePro.js'\n" + receivables
   receivables = replaceRequired(receivables,
     "  function deleteCharge(id) { if (!window.confirm('Excluir esta cobrança?')) return; update(draft => { draft.finance = (draft.finance || []).filter(item => String(item.id) !== String(id)) }); setNotice('Cobrança excluída.') }",
-    "  function deleteCharge(id) { const target = finance.find(item => String(item.id) === String(id)); if (target && (chargePayments(target).length || target.compartilhadoAcertoPagamento)) { setNotice('Não é possível excluir cobrança com baixa ou repasse: preserve o histórico financeiro.'); return } if (!window.confirm('Excluir esta cobrança?')) return; update(draft => { draft.finance = (draft.finance || []).filter(item => String(item.id) !== String(id)) }); setNotice('Cobrança excluída.') }",
+    "  function deleteCharge(id) { const target = finance.find(item => String(item.id) === String(id)); if (!target) return; const error = chargeDeletionError(target); if (error) { setNotice(error); return } if (!window.confirm('Excluir esta cobrança?')) return; let blocked = ''; update(draft => { const latest = (draft.finance || []).find(item => String(item.id) === String(id)); if (!latest) { blocked = 'Cobrança não encontrada.'; return } blocked = chargeDeletionError(latest); if (blocked) return; draft.finance = (draft.finance || []).filter(item => String(item.id) !== String(id)) }); setNotice(blocked || 'Cobrança excluída.') }",
     'prevent deleting posted payments', receivablePath)
   receivables = replaceRequired(receivables,
     "  function removePayment(paymentId) {\n    if (!paymentChargeId || !window.confirm('Estornar esta baixa? O saldo da cobrança será recalculado.')) return",
