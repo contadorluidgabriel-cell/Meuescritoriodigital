@@ -363,7 +363,7 @@ function dueDateForCompetence(competence, dueDay = 1) {
   return `${competence}-${String(Math.min(Math.max(1, Number(dueDay) || 1), last)).padStart(2, '0')}`
 }
 
-export function buildRecurringEntries(office = {}, competence = '', makeId = prefix => `${prefix}-${Date.now()}`) {
+export function buildRecurringEntries(office = {}, competence = '', makeId) {
   if (!monthOk(competence)) return { receivables: [], payables: [] }
   const receivables = [], payables = []
   ;(office.financeRecurrences || []).filter(item => item.ativo !== false).forEach(recurrence => {
@@ -371,21 +371,23 @@ export function buildRecurringEntries(office = {}, competence = '', makeId = pre
     const end = String(recurrence.fimCompetencia || '')
     if (start && competence < start) return
     if (end && competence > end) return
+    if (!recurrence.id) return
     const due = dueDateForCompetence(competence, recurrence.diaVencimento || 1)
+    const stableId = prefix => typeof makeId === 'function' ? makeId(prefix) : prefix === 'fin' && recurrence.categoriaId === 'rec-honorarios' && recurrence.clienteId ? `fin-${competence}-${recurrence.clienteId}` : `${prefix}-rec-${competence}-${recurrence.id}`
     if (recurrence.tipo === 'receita') {
       const exists = (office.finance || []).some(row => String(row.recorrenciaId || '') === String(recurrence.id) && String(row.competencia || '') === competence)
       if (exists) return
       const base = {
-        id: makeId('fin'), clienteId: String(recurrence.clienteId || ''), descricao: recurrence.descricao || 'Receita recorrente',
+        id: stableId('fin'), clienteId: String(recurrence.clienteId || ''), descricao: recurrence.descricao || 'Receita recorrente',
         competencia: competence, vencimento: due, valor: moneyValue(recurrence.valor), categoriaId: recurrence.categoriaId || 'rec-outras',
         status: 'Pendente', pagamentos: [], origem: 'recorrencia_financeira', recorrenciaId: String(recurrence.id || ''),
       }
-      receivables.push(...buildInstallmentCharges(base, 1, makeId))
+      receivables.push(...buildInstallmentCharges(base, 1, stableId))
     } else {
       const exists = (office.financePayables || []).some(row => String(row.recorrenciaId || '') === String(recurrence.id) && String(row.competencia || '') === competence)
       if (exists) return
       payables.push({
-        id: makeId('pagar'), descricao: recurrence.descricao || 'Despesa recorrente', fornecedor: recurrence.fornecedor || '',
+        id: stableId('pagar'), descricao: recurrence.descricao || 'Despesa recorrente', fornecedor: recurrence.fornecedor || '',
         competencia: competence, vencimento: due, valor: moneyValue(recurrence.valor), categoriaId: recurrence.categoriaId || 'desp-outras',
         status: 'Pendente', pagamentos: [], origem: 'recorrencia_financeira', recorrenciaId: String(recurrence.id || ''), parcelaNumero: 1, parcelaTotal: 1,
       })
