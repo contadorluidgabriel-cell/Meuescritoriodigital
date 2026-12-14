@@ -21,7 +21,7 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
     .filter(client => {
       const id = String(client?.id || '')
       const monthlyValue = monthlyFeeForCompetence(client, competence)
-      return id
+      const eligible = id
         && client?.status !== 'Inativo'
         && client?.relacionamento === 'Recorrente'
         && (!client.dataEntrada || String(client.dataEntrada).slice(0,7)<=competence)
@@ -29,9 +29,11 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
         && monthlyValue > 0
         && (!clientId || id === String(clientId))
         && !existing.has(id)
+      if (eligible) existing.add(id)
+      return eligible
     })
     .map(client => {
-      const requestedDay = Math.max(1, Number(client?.vencimento) || 10)
+      const requestedDay = Math.max(1, Math.trunc(Number(client?.vencimento) || 10))
       const lastDay = new Date(year, month, 0).getDate()
       const dueDay = Math.min(requestedDay, lastDay)
       const monthlyValue = monthlyFeeForCompetence(client, competence)
