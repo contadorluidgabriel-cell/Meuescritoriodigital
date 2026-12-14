@@ -91,6 +91,7 @@ export function effectivePayableStatus(payable = {}, day = '') {
 }
 
 export function payablePaymentError(payable = {}, payment = {}) {
+  if (normalize(payable.status) === 'cancelado') return 'Não é possível pagar uma conta cancelada.'
   const current = payableSummary(payable)
   const paid = moneyValue(payment.valorPago)
   const discount = moneyValue(payment.desconto)
@@ -118,11 +119,14 @@ export function addPaymentToPayable(payable = {}, payment = {}, makeId = () => `
 }
 
 export function removePaymentFromPayable(payable = {}, paymentId = '', day = '') {
-  const next = { ...payable, pagamentos: payablePayments(payable).filter(item => String(item.id) !== String(paymentId)), pagoEm: '' }
-  next.status = effectivePayableStatus({ ...next, status: 'Pendente' }, day)
+  const existing = payablePayments(payable)
+  if (!existing.some(item => String(item.id) === String(paymentId))) return payable
+  const canceled = normalize(payable.status) === 'cancelado'
+  const next = { ...payable, pagamentos: existing.filter(item => String(item.id) !== String(paymentId)), pagoEm: '', status: canceled ? 'Cancelado' : 'Pendente' }
+  next.status = effectivePayableStatus(next, day)
   const summary = payableSummary(next)
   next.valorPago = summary.paidCash
-  next.saldo = summary.balance
+  next.saldo = canceled ? 0 : summary.balance
   next.pagoEm = next.status === 'Pago' ? summary.lastPaymentDate : ''
   return next
 }
