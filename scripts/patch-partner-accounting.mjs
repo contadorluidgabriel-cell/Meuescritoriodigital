@@ -19,7 +19,7 @@ export function applyPartnerAccountingPatch(root) {
     'customer payment custody', ledgerPath)
   ledger = replaceRequired(ledger,
     "    chargePayments(charge).forEach(payment => {\n      if (!payment.data || moneyValue(payment.valorRecebido) <= 0) return\n      rows.push({",
-    "    chargePayments(charge).forEach(payment => {\n      if (!payment.data || moneyValue(payment.valorRecebido) <= 0) return\n      const officeCash = officeCustomerCash(charge, clientsById.get(String(charge.clienteId)) || {}, payment)\n      if (officeCash <= 0) return\n      rows.push({",
+    "    let previousGross = 0\n    chargePayments(charge).slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))||String(a.id).localeCompare(String(b.id))).forEach(payment => {\n      if (!payment.data || moneyValue(payment.valorRecebido) <= 0) return\n      const officeCash = officeCustomerCash(charge, clientsById.get(String(charge.clienteId)) || {}, payment, previousGross)\n      previousGross = moneyValue(previousGross + moneyValue(payment.valorRecebido))\n      if (officeCash <= 0) return\n      rows.push({",
     'ignore partner-owned customer receipts', ledgerPath)
   ledger = replaceRequired(ledger,
     "        contaId: String(payment.contaId || ''), valor: moneyValue(payment.valorRecebido), realizado: true,",
