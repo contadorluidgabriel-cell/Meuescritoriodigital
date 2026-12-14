@@ -997,14 +997,14 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
   Object.defineProperty(window,'Notification',{value:{permission:'granted',requestPermission:async()=> 'granted'},configurable:true})
   let subscription=location.search.includes('old-device')?{endpoint,unsubscribe:async()=>{subscription=null;return true}}:null
   const manager={getSubscription:async()=>subscription,subscribe:async({applicationServerKey})=>{
-   subscription={endpoint,options:{applicationServerKey:applicationServerKey.buffer},unsubscribe:async()=>{subscription=null;return true}}
+   subscription={endpoint,options:{applicationServerKey:applicationServerKey.buffer},unsubscribe:async()=>{await new Promise(resolve=>setTimeout(resolve,250));subscription=null;return true}}
    return subscription
   }}
   Object.defineProperty(navigator.serviceWorker,'getRegistration',{value:async()=>({active:true,pushManager:manager}),configurable:true})
  },{endpoint})
  const page=await context.newPage(),errors=[],requests=[]
  page.on('pageerror',e=>errors.push(e.message))
- let allowed=true,signedIn=true,enabled=false
+ let allowed=true,signedIn=true,enabled=false,publicKey='B'+'A'.repeat(86)
  const payload={client:{name:'Cliente push sintético',type:'PJ'},permissions:{notices:true},finance:[],services:[],agenda:[],documents:[],notices:[],reminders:[],obligations:[],pushAvailable:true}
  await page.route('**/api/portal/overview',r=>signedIn?r.fulfill({json:{...payload,pushAvailable:allowed,permissions:{notices:allowed}}}):r.fulfill({status:401,json:{error:'Credenciais'}}))
  for(const route of ['push-config','push-enable','push-disable','logout'])await page.route('**/api/portal/'+route,r=>{
@@ -1012,7 +1012,7 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
   if(route==='push-enable')enabled=true
   if(route==='push-disable')enabled=false
   if(route==='logout'){signedIn=false;enabled=false}
-  return r.fulfill({json:{available:true,publicKey:'B'+'A'.repeat(86),enabled}})
+  return r.fulfill({json:{available:true,publicKey,enabled}})
  })
  try{
   await page.goto('http://127.0.0.1:4179/homologacao/portal/index.html')
@@ -1022,6 +1022,13 @@ await check('V16.7.1 client push device opt-in, disable, logout and permission i
   await page.getByRole('button',{name:'Ativar notificações',exact:true}).click()
   await page.getByText('Notificações ativadas neste dispositivo.',{exact:true}).waitFor()
   assert(requests.some(([r,e])=>r==='push-enable'&&e===endpoint),'activation not registered')
+  await page.getByRole('button',{name:'Verificar situação',exact:true}).click()
+  await page.getByText('Notificações ativas neste dispositivo.',{exact:true}).waitFor()
+  publicKey='B'+'C'.repeat(86)
+  await page.getByRole('button',{name:'Verificar situação',exact:true}).click()
+  await page.getByText('Notificações ainda não ativadas.',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'Ativar notificações',exact:true}).click()
+  await page.getByText('Notificações ativadas neste dispositivo.',{exact:true}).waitFor()
   await page.getByRole('button',{name:'Verificar situação',exact:true}).click()
   await page.getByText('Notificações ativas neste dispositivo.',{exact:true}).waitFor()
   await page.getByRole('button',{name:'Desativar neste dispositivo',exact:true}).click()
