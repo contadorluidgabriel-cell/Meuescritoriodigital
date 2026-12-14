@@ -142,3 +142,46 @@ test('process cancellation reconciliation refuses ambiguous linked charges and n
  assert.match(processDeletionError(process,valid.finance),/histórico financeiro/)
  assert.equal(processCancellationSummary({...process,id:''},[{...base,origemId:''}]).charges.length,0)
 })
+
+import {collectCommandCenterItems,buildClientTimeline,daysBetween as operationalDaysBetween} from '../src/lib/operationalIntelligence.js'
+import {daysBetween as notificationDaysBetween,collectOfficeNotifications} from '../src/lib/notificationCenter.js'
+import {buildWorkHorizon} from '../src/lib/workHorizons.js'
+test('command center preserves independent direct and outsourced obligations through alert merging',()=>{
+ const day='2026-12-13'
+ const office={clients:[{id:'same',razao:'Direto'}],linkedCompanies:[{id:'same',razao:'Terceirizado'}],obligations:[{id:'o',nome:'REINF',vencimento:day,clientes:[{clienteId:'same',entityType:'client',status:'Pendente'},{clienteId:'same',entityType:'linkedCompany',status:'Pendente'}]}]}
+ const alerts=collectOfficeNotifications(office,{day}).filter(r=>r.type==='obligation')
+ assert.deepEqual(alerts.map(r=>r.entityType).sort(),['client','linkedCompany'])
+ const items=collectCommandCenterItems(office,{day}).filter(r=>r.type==='obligation')
+ assert.equal(items.length,2)
+ assert.equal(new Set(items.map(r=>r.key)).size,2)
+ assert.deepEqual(items.map(r=>r.entityType).sort(),['client','linkedCompany'])
+ const completed=completeObligationLink(office.obligations,'o','same',day,'linkedCompany')
+ assert.equal(completed.changed,true)
+ const remaining=collectCommandCenterItems({...office,obligations:completed.obligations},{day}).filter(r=>r.type==='obligation')
+ assert.equal(remaining.length,1)
+ assert.equal(remaining[0].entityType,'client')
+})
+test('overdue replanned task appears in only one group without losing priority',()=>{
+ const day='2026-12-13'
+ const office={tasks:[{id:'a',titulo:'Atrasada',status:'Pendente',prazo:'2026-12-12',planejadoPara:day},{id:'b',titulo:'Hoje',status:'Pendente',prazo:day}]}
+ const horizon=buildWorkHorizon(office,{day,horizon:'today'})
+ assert.equal(horizon.items.length,2)
+ assert.equal(horizon.groups.flatMap(g=>g.items).filter(r=>r.id==='a').length,1)
+ assert.equal(horizon.overdue.some(r=>r.id==='a'),true)
+ assert.equal(horizon.inPeriod.some(r=>r.id==='b'),true)
+})
+test('client timeline preserves original completion day and rejects unrelated same-name history',()=>{
+ const office={clients:[{id:'c',razao:'Empresa'},{id:'other',razao:'Empresa'}],tasks:[{id:'t',clientId:'c',titulo:'Tarefa',status:'Concluída',completedAt:'2026-12-10T12:00:00Z',updatedAt:'2026-12-13T12:00:00Z'}],obligations:[{id:'o',nome:'REINF',vencimento:'2026-12-20',clientes:[{clienteId:'c',entityType:'linkedCompany',vencimento:'2026-12-01'},{clienteId:'c',entityType:'client',status:'Pendente'}]}],history:[{id:'wrong',clientId:'other',client:'Empresa',completedAt:'2026-12-13'},{id:'ambiguous',client:'Empresa',completedAt:'2026-12-13'},{id:'correct',clientId:'c',client:'Empresa',completedAt:'2026-12-12'}]}
+ const timeline=buildClientTimeline(office,'c')
+ assert.equal(timeline.find(e=>e.key==='task-done-t').date,'2026-12-10')
+ assert.equal(timeline.find(e=>e.key==='obligation-due-o').date,'2026-12-20')
+ assert.ok(timeline.some(e=>e.key==='history-correct'))
+ assert.ok(!timeline.some(e=>['history-wrong','history-ambiguous'].includes(e.key)))
+})
+test('radar and notifications reject impossible civil dates',()=>{
+ for(const calc of [operationalDaysBetween,notificationDaysBetween]){
+  assert.equal(calc('2027-02-28','2027-02-30'),null)
+  assert.equal(calc('2028-02-28','2028-02-29'),1)
+  assert.equal(calc('2026-12-31','2027-01-01'),1)
+ }
+})
