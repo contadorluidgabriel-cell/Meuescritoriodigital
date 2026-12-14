@@ -63,5 +63,24 @@ jobs:
           test "$ready" = 1
           node --test homologacao/portal.test.mjs
           echo AUTHENTICATED_LOCAL_OK
+          # Rehearse logical recovery with ONLY the synthetic database on this runner.
+          # The restored database shares cluster roles but not tables with the source.
+          compose=(docker compose -p med-v16-homologacao --env-file homologacao/.env.stack -f homologacao/compose.yml)
+          archive="$RUNNER_TEMP/med-synthetic-recovery.dump"
+          umask 077
+          "${compose[@]}" exec -T db pg_dump -U postgres -d postgres -Fc >"$archive"
+          test -s "$archive"
+          "${compose[@]}" exec -T db createdb -U postgres med_restore_fixture
+          "${compose[@]}" exec -T db pg_restore -U postgres -d med_restore_fixture --exit-on-error <"$archive"
+          for table in public.office_workspace_snapshots public.office_members med_security.portal_v16_accounts med_security.portal_v16_publications med_security.portal_v16_notice_deliveries auth.users; do
+            sql="select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(t)::text, ',' order by to_jsonb(t)::text), '')) from $table t"
+            original=$("${compose[@]}" exec -T db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c "$sql")
+            restored=$("${compose[@]}" exec -T db psql -U postgres -d med_restore_fixture -At -v ON_ERROR_STOP=1 -c "$sql")
+            test "$original" = "$restored"
+            echo "RECOVERY_TABLE_OK $table"
+          done
+          "${compose[@]}" exec -T db dropdb -U postgres med_restore_fixture
+          rm -f "$archive"
+          echo SYNTHETIC_DATABASE_RECOVERY_OK
           # The runner, database and accounts are synthetic and are removed by the trap.
           # Never upload .env files, raw service logs or browser session state.
