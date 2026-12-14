@@ -1,12 +1,13 @@
+import {normalizePortalDocument} from '../supabase/functions/_shared/portal-credentials.mjs'
 import {validProcessDate} from '../src/lib/processCancellation.js'
 const text=(v,max=200)=>typeof v==='string'?v.trim().slice(0,max):''
 // Only the authenticated client's own customer-facing registration fields. Never spread the MED record.
 export function companyPortalProfile(client={}){
  const individual=client.tipo==='PF'
- const digits=text(client.documento,32).replace(/\D/g,'')
+ const digits=normalizePortalDocument(client.documento??client.cnpj??client.cpf)||''
  const document=individual
   ?(digits.length===11?'***.***.'+digits.slice(6,9)+'-**':'')
-  :(digits.length===14?digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'')
+  :(digits.length===14?digits.replace(/^([A-Z0-9]{2})([A-Z0-9]{3})([A-Z0-9]{3})([A-Z0-9]{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'')
  return {
   name:text(client.razao||client.nome||client.fantasia)||'Cliente',
   type:individual?'PF':'PJ',
