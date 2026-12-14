@@ -109,3 +109,37 @@ test('posted partner settlement prevents reversing customer payment before recon
  assert.throws(()=>removePaymentFromCharge(charge,'p'),/Corrija o acerto/)
  assert.equal(paymentSummary(charge).receivedCash,200)
 })
+
+import {addPaymentToPayable,removePaymentFromPayable,payableSummary,financeOverview} from '../src/lib/financeComplete.js'
+import {financeMetrics} from '../src/lib/financePro.js'
+test('canceled payable cannot accept a new payment or reopen after reversal',()=>{
+ const original={id:'expense',valor:300,status:'Pendente',vencimento:'2026-12-05',competencia:'2026-12'}
+ const paid=addPaymentToPayable(original,{id:'p1',data:'2026-12-03',valorPago:100})
+ const canceled={...paid,status:'Cancelado',saldo:0}
+ assert.equal(payableSummary(canceled).paidCash,100)
+ assert.equal(financeOverview({financePayables:[canceled]},{day:'2026-12-13'}).payableOpen,0)
+ assert.throws(()=>addPaymentToPayable(canceled,{data:'2026-12-13',valorPago:10}),/cancelada/)
+ assert.equal(removePaymentFromPayable(canceled,'missing'),canceled)
+ const reversed=removePaymentFromPayable(canceled,'p1','2026-12-13')
+ assert.equal(reversed.status,'Cancelado')
+ assert.equal(reversed.saldo,0)
+ assert.equal(payableSummary(reversed).paidCash,0)
+ assert.equal(financeOverview({financePayables:[reversed]},{day:'2026-12-13'}).payableOpen,0)
+})
+test('charge metrics retain documented receipts on canceled charges without billing or debt',()=>{
+ const base={id:'c',clienteId:'a',valor:300,competencia:'2026-12',vencimento:'2026-12-05',status:'Cancelado',pagamentos:[{id:'p1',data:'2026-12-03',valorRecebido:100}]}
+ const open={id:'o',clienteId:'a',valor:50.2,competencia:'2026-12',vencimento:'2026-12-05',status:'Pendente'}
+ const small={...open,id:'s',valor:.1}
+ const metrics=financeMetrics([base,open,small],{competence:'2026-12',day:'2026-12-13'})
+ assert.deepEqual(metrics,{billed:50.3,received:100,open:50.3,overdue:50.3,recurring:0,single:50.3})
+ assert.equal(financeOverview({finance:[base,open,small]},{day:'2026-12-13'}).entriesMonth,100)
+ assert.equal(financeOverview({finance:[base,open,small]},{day:'2026-12-13'}).receivableOpen,50.3)
+})
+test('monthly fee generation deduplicates a repeated client within a batch and preserves valid dates',()=>{
+ const client={id:'a',status:'Ativo',relacionamento:'Recorrente',mensalidade:100,vencimento:10.5}
+ let id=0
+ const first=buildMissingRecurringCharges({clients:[client,{...client,id:'a'},{...client,id:'b',vencimento:31}],competence:'2027-02',makeId:()=>String(++id)})
+ assert.equal(first.length,2)
+ assert.deepEqual(first.map(r=>r.vencimento),['2027-02-10','2027-02-28'])
+ assert.equal(buildMissingRecurringCharges({clients:[client],finance:first,competence:'2027-02'}).length,0)
+})
