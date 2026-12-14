@@ -26,7 +26,7 @@ MED oficial: SHA eb0ee473b33520ccb1e88e477b20e2e7657d7da3. O Portal anterior foi
 - [ ] Duas contas Google com pastas restritas distintas, revogação efetiva no Drive.
 - [ ] Dois dispositivos gravando alterações distintas e conflitantes, sem perdas nem duplicidade de cobranças; teste de recuperação.
 - [ ] Inspeção visual de PDFs renderizados e telas relevantes, inclusive mobile.
-- [ ] Verificar existência, atualidade e possibilidade de recuperação de backup em ambiente isolado. Não tratar exportação parcial como backup restaurável.
+- [x] Recuperação lógica do banco sintético validada (CI 49191793386). Por decisão expressa do proprietário, a exportação integral do banco oficial foi adiada e não bloqueia a liberação exclusivamente de código, sem migração ou alteração de dados. A cópia JSON em Configurações > Dados e backup é somente o snapshot operacional do MED, não substitui backup do Supabase, CRM, Auth ou Drive.
 - [ ] Decidir explicitamente sobre aplicação do SQL candidato de escopo push e eventual desligamento de integrações externas antigas. Não alterar banco ou CRM automaticamente. Otimizações de índices e RLS não são requisito de desempenho comprovado nesta escala.
 - [ ] Aprovação específica para alterações de autenticação, permissões, migrações, merge e publicação. Manter gates, segredos e domínios.
 - [ ] Preparar deployments sem atribuir domínios oficiais; conferir versão/SHA, segurança, teste autenticado isolado e configuração autorizada.
