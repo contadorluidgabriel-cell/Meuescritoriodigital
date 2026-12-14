@@ -32,7 +32,7 @@ export default function ProcessStepQuickStatus({ process, stepId = '', onChangeP
 
   function applyStatus(nextStatus) {
     const result = setProcessStepStatus(process, step.id, nextStatus, {
-      waitingTarget: waitingTarget,
+      ...(nextStatus === status ? { waitingTarget } : {}),
     })
     if (result.changed) onChangeProcess?.(result.process)
   }

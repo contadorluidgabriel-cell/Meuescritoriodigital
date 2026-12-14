@@ -58,7 +58,15 @@ export function effectiveChargeStatus(charge = {}, day = '') {
   return 'Pendente'
 }
 
+// Preserve source and audit trail of process charges, canceled charges and settlements.
+export function chargeDeletionError(charge = {}) {
+  if (String(charge.origemTipo || '').toLowerCase() === 'processo' && charge.origemId) return 'Cobrança vinculada a processo. Use o cancelamento do processo para ajustar o saldo.'
+  if (isCanceled(charge.status) || chargePayments(charge).length || charge.compartilhadoAcertoPagamento || (Array.isArray(charge.compartilhadoAcertos) && charge.compartilhadoAcertos.length)) return 'Não é possível excluir cobrança com baixa, cancelamento ou repasse: preserve o histórico financeiro.'
+  return ''
+}
+
 export function paymentError(charge = {}, payment = {}) {
+  if (isCanceled(charge.status)) return 'Não é possível registrar baixa em cobrança cancelada.'
   const current = paymentSummary(charge)
   const received = money(payment.valorRecebido)
   const discount = money(payment.desconto)
@@ -87,13 +95,16 @@ export function addPaymentToCharge(charge = {}, payment = {}, makeId = () => `pa
 
 export function removePaymentFromCharge(charge = {}, paymentId = '', day = '') {
   if(charge.compartilhadoAcertoPagamento||(charge.compartilhadoAcertos||[]).some(r=>!r.voidedAt))throw Error('Corrija o acerto registrado antes de estornar a baixa do cliente.')
-  const payments = (charge.pagamentos || []).filter(item => String(item.id) !== String(paymentId))
-  const next = { ...charge, pagamentos: payments, status: payments.length ? charge.status : 'Pendente', recebidoEm: '' }
+  const existing = chargePayments(charge)
+  if (!existing.some(item => String(item.id) === String(paymentId))) return charge
+  const payments = existing.filter(item => String(item.id) !== String(paymentId))
+  const canceled = isCanceled(charge.status)
+  const next = { ...charge, pagamentos: payments, status: canceled ? 'Cancelado' : payments.length ? charge.status : 'Pendente', recebidoEm: '' }
   const summary = paymentSummary(next)
-  next.status = effectiveChargeStatus({ ...next, status: summary.balance <= 0.009 && summary.total > 0 ? 'Recebido' : 'Pendente' }, day)
+  next.status = effectiveChargeStatus({ ...next, status: canceled ? 'Cancelado' : summary.balance <= 0.009 && summary.total > 0 ? 'Recebido' : 'Pendente' }, day)
   next.recebidoEm = next.status === 'Recebido' ? summary.lastPaymentDate : ''
   next.valorRecebido = summary.receivedCash
-  next.saldo = summary.balance
+  next.saldo = canceled ? 0 : summary.balance
   return next
 }
 
@@ -128,6 +139,9 @@ function sharedInstallmentMatrix(base = {}, installmentValues = []) {
   ]
   const remaining = participants.map(item => cents(item.valor))
   const totalCents = installmentValues.reduce((sum, value) => sum + cents(value), 0)
+  if (!Number.isSafeInteger(totalCents) || !remaining.every(Number.isSafeInteger) || remaining.reduce((sum, value) => sum + value, 0) !== totalCents) {
+    throw new Error('A soma do rateio deve corresponder ao valor da cobrança antes do parcelamento.')
+  }
   return installmentValues.map((installment, index) => {
     const installmentCents = cents(installment)
     let row
@@ -138,7 +152,12 @@ function sharedInstallmentMatrix(base = {}, installmentValues = []) {
       row = participants.map((participant, participantIndex) => {
         if (participantIndex === participants.length - 1) return rowRemaining
         const calculated = totalCents > 0 ? Math.round(cents(participant.valor) * installmentCents / totalCents) : 0
-        const value = Math.min(remaining[participantIndex], Math.max(0, calculated), rowRemaining)
+        // Preserve the intended proportional rounding, but reserve enough capacity
+        // for the remaining participants. No participant can exceed its total.
+        const laterCapacity = remaining.slice(participantIndex + 1).reduce((sum, value) => sum + value, 0)
+        const minimum = Math.max(0, rowRemaining - laterCapacity)
+        const maximum = Math.min(remaining[participantIndex], rowRemaining)
+        const value = Math.max(minimum, Math.min(maximum, Math.max(0, calculated)))
         rowRemaining -= value
         return value
       })
@@ -193,14 +212,14 @@ export function financeMetrics(finance = [], { competence = '', clientId = '', d
   return (finance || []).reduce((result, charge) => {
     if (competence && String(charge.competencia || '') !== competence) return result
     if (clientId && String(charge.clienteId || '') !== String(clientId)) return result
-    if (isCanceled(charge.status)) return result
     const summary = paymentSummary(charge)
-    result.billed += summary.total
-    result.received += summary.receivedCash
-    result.open += summary.balance
-    if (summary.balance > 0.009 && day && charge.vencimento && String(charge.vencimento) < day) result.overdue += summary.balance
-    if (charge.origem === 'recorrente') result.recurring += summary.total
-    else result.single += summary.total
+    result.received = money(result.received + summary.receivedCash)
+    if (isCanceled(charge.status)) return result
+    result.billed = money(result.billed + summary.total)
+    result.open = money(result.open + summary.balance)
+    if (summary.balance > 0.009 && day && charge.vencimento && String(charge.vencimento) < day) result.overdue = money(result.overdue + summary.balance)
+    if (charge.origem === 'recorrente') result.recurring = money(result.recurring + summary.total)
+    else result.single = money(result.single + summary.total)
     return result
   }, { billed: 0, received: 0, open: 0, overdue: 0, recurring: 0, single: 0 })
 }

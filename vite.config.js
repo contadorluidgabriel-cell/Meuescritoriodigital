@@ -1,4 +1,6 @@
+import {applyLazyModulesV1687} from './scripts/patch-lazy-modules-v1687.mjs'
 import {applyPlatformAdminV154} from './scripts/patch-platform-admin-v154.mjs'
+import {applyClientCommunicationV1664} from './scripts/patch-client-communication-v1664.mjs'
 import {applyTenantSecurityV153} from './scripts/patch-tenant-security-v153.mjs'
 import {applyClientCenterV1471} from './scripts/patch-client-center-v1471.mjs'
 import {applyClientV147} from './scripts/patch-client-v147.mjs'
@@ -169,6 +171,8 @@ applyClientV147(root)
 applyClientCenterV1471(root)
 applyTenantSecurityV153(root)
 applyPlatformAdminV154(root)
+applyClientCommunicationV1664(root)
+applyLazyModulesV1687(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {
@@ -190,4 +194,18 @@ function legacyCompatibilityFile() {
     },
   }
 }
-export default defineConfig({ plugins: [react(), legacyCompatibilityFile()], build: { target: 'es2022' } })
+// Bind the visible release to package.json after legacy build patches, without rewriting their inputs.
+const releaseVersion = JSON.parse(readFileSync(`${root}package.json`, 'utf8')).version
+function releaseChromeVersion() {
+  return {
+    name: 'med-release-chrome-version',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.replaceAll('\\','/').split('?')[0].endsWith('/src/components/AppChrome.jsx')) return null
+      const label = /\{identity\.system\}\s*·\s*V\d+(?:\.\d+)+(?:-hotfix\.\d+)?/
+      if (!label.test(source)) throw new Error('MED release label not found in AppChrome')
+      return source.replace(label, () => '{identity.system} · V' + releaseVersion)
+    }
+  }
+}
+export default defineConfig({ plugins: [releaseChromeVersion(), react(), legacyCompatibilityFile()], build: { target: 'es2022' } })

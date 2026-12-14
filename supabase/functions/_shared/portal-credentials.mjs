@@ -4,6 +4,7 @@
 // and tested before any real external identity is created.
 const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const utf8=new TextEncoder()
+const commonShortPasswords=new Set(['12345678','87654321','01234567','abcdefgh','abcd1234','abc12345','admin123','iloveyou','qwertyui','qwerty123'])
 const fail=()=>new Error('Operação de autenticação indisponível.')
 export function normalizePortalDocument(value){
  if(typeof value!=='string'||value.length>32)return null
@@ -11,12 +12,12 @@ export function normalizePortalDocument(value){
  return /^(?:[0-9]{11}|[A-Z0-9]{12}[0-9]{2})$/.test(doc)?doc:null
 }
 export function passwordIssue(value,doc=''){
- if(typeof value!=='string'||[...value].length<15)return 'Use pelo menos 15 caracteres.'
+ if(typeof value!=='string'||[...value].length<8)return 'Use pelo menos 8 caracteres.'
  if(utf8.encode(value).length>72)return 'A senha deve ter no máximo 72 bytes.'
  if(/[\u0000-\u001f\u007f]/.test(value))return 'A senha contém caracteres não permitidos.'
  const clean=value.toUpperCase().replace(/[. /-]/g,'')
  const document=normalizePortalDocument(doc)
- if((document&&clean.includes(document))||/^(.)\1+$/.test(value)||/^(1234567890|123456789|0123456789)+$/.test(value)||/^password[0-9]*$/i.test(value)||/^senha[0-9]*$/i.test(value))return 'Escolha uma senha menos previsível.'
+ if((document&&clean.includes(document))||commonShortPasswords.has(value.toLowerCase())||/^(.)\1+$/.test(value)||/^(1234567890|123456789|0123456789)+$/.test(value)||/^password[0-9]*$/i.test(value)||/^senha[0-9]*$/i.test(value))return 'Escolha uma senha menos previsível.'
  return ''
 }
 function randomString(size,cryptoImpl=globalThis.crypto){

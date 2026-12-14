@@ -17,13 +17,13 @@ export function partnerAllocation(charge = {}, client = {}, historical = false) 
 
 // Uma baixa do cliente NÃO é necessariamente dinheiro recebido pelo escritório.
 // CadaUm: a baixa informa o total quitado; só a fração do escritório integra seu caixa.
-export function officeCustomerCash(charge = {}, client = {}, payment = {}) {
+export function officeCustomerCash(charge = {}, client = {}, payment = {}, previousGross = 0) {
   const gross = money(payment.valorRecebido)
   const allocation = partnerAllocation(charge, client, true)
   if (!allocation.shared || allocation.receiver === 'Escritorio') return gross
   if (allocation.receiver.startsWith('partner:')) return 0
   if (allocation.receiver === 'CadaUm') return allocation.total > 0
-    ? money(gross * allocation.mine / allocation.total)
+    ? (Math.round((cents(previousGross) + cents(gross)) * cents(allocation.mine) / cents(allocation.total)) - Math.round(cents(previousGross) * cents(allocation.mine) / cents(allocation.total))) / 100
     : 0
   return gross
 }

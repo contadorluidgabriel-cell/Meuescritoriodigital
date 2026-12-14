@@ -1,0 +1,86 @@
+name: MED e Portal - Homologacao autenticada V16.8.0
+on:
+  push:
+    branches: [estabilizacao/v16-8]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  authenticated-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Restaurar dependencias fixadas
+        run: |
+          node scripts/restore-lockfile.mjs
+          npx -y pnpm@11.19.0 install --frozen-lockfile
+          npm ci --prefix homologacao
+      - name: Auth, PostgreSQL e Storage descartaveis
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e homologacao/.env.stack
+          test ! -e homologacao/.env.stack-status
+          test ! -e homologacao/.env.local
+          gateway_pid=''
+          app_pid=''
+          cleanup() {
+            if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; fi
+            if [ -n "$gateway_pid" ]; then kill "$gateway_pid" 2>/dev/null || true; fi
+            if [ -f homologacao/.env.stack ]; then
+              docker compose -p med-v16-homologacao --env-file homologacao/.env.stack -f homologacao/compose.yml down -v --remove-orphans
+            fi
+            rm -f homologacao/.env.stack homologacao/.env.stack-status homologacao/.env.local
+          }
+          trap cleanup EXIT
+          node homologacao/local-stack.mjs >"$RUNNER_TEMP/med-stack.log" 2>&1 &
+          gateway_pid=$!
+          ready=0
+          for i in $(seq 1 180); do
+            kill -0 "$gateway_pid" || { echo 'Gateway local encerrou antes da inicializacao'; exit 1; }
+            if [ -f homologacao/.env.stack-status ] && curl -fsS --max-time 2 http://127.0.0.1:54321/auth/v1/health >/dev/null && curl -fsS --max-time 2 http://127.0.0.1:54321/storage/v1/status >/dev/null; then
+              ready=1; break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          node homologacao/seed.mjs
+          node homologacao/serve.mjs >"$RUNNER_TEMP/med-app.log" 2>&1 &
+          app_pid=$!
+          ready=0
+          for i in $(seq 1 60); do
+            kill -0 "$app_pid" || { echo 'Aplicacao local encerrou antes da inicializacao'; exit 1; }
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3000/api/portal/overview || true)
+            if [ "$code" = 401 ]; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          node --test homologacao/portal.test.mjs
+          echo AUTHENTICATED_LOCAL_OK
+          # Rehearse logical recovery with ONLY the synthetic database on this runner.
+          # The restored database shares cluster roles but not tables with the source.
+          compose=(docker compose -p med-v16-homologacao --env-file homologacao/.env.stack -f homologacao/compose.yml)
+          archive="$RUNNER_TEMP/med-synthetic-recovery.dump"
+          umask 077
+          "${compose[@]}" exec -T db pg_dump -U postgres -d postgres -Fc >"$archive"
+          test -s "$archive"
+          "${compose[@]}" exec -T db createdb -U postgres med_restore_fixture
+          "${compose[@]}" exec -T db pg_restore -U postgres -d med_restore_fixture --exit-on-error <"$archive"
+          for table in public.office_workspace_snapshots public.office_members med_security.portal_v16_accounts med_security.portal_v16_publications med_security.portal_v16_notice_deliveries auth.users; do
+            sql="select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(t)::text, ',' order by to_jsonb(t)::text), '')) from $table t"
+            original=$("${compose[@]}" exec -T db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c "$sql")
+            restored=$("${compose[@]}" exec -T db psql -U postgres -d med_restore_fixture -At -v ON_ERROR_STOP=1 -c "$sql")
+            test "$original" = "$restored"
+            echo "RECOVERY_TABLE_OK $table"
+          done
+          "${compose[@]}" exec -T db dropdb -U postgres med_restore_fixture
+          rm -f "$archive"
+          echo SYNTHETIC_DATABASE_RECOVERY_OK
+          # The runner, database and accounts are synthetic and are removed by the trap.
+          # Never upload .env files, raw service logs or browser session state.

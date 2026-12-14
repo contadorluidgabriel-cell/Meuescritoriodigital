@@ -1,3 +1,4 @@
+import {validPeople,recordedPeople} from './obligationQuantity.js'
 // Internal MED preparation records, never external publications or authorization.
 import {validProcessDate} from './processCancellation.js'
 import {financialEvents,uniqueEvents,reminders} from '../../portal/agenda.mjs'
@@ -7,6 +8,9 @@ const id=v=>typeof v==='string'||typeof v==='number'?String(v):''
 const norm=v=>str(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const month=v=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)?v:''
 const date=v=>validProcessDate(v)?v:''
+const obligationCompetence=v=>month(v)||(typeof v==='string'&&/^\d{4}$/.test(v)?v:'')
+const publicDepartments=Object.freeze({'contabil':'Contábil','fiscal':'Fiscal','dp':'Departamento Pessoal','departamento pessoal':'Departamento Pessoal','societario':'Societário','administrativo':'Administrativo','outros':'Outros'})
+const publicDepartment=v=>publicDepartments[norm(v)]||''
 export const preparationKinds=['documents','obligations','requests','notices']
 export const documentCategories=['Guias e impostos','Declarações','Recibos e comprovantes','Certidões','Folha de pagamento','Societário','Outros']
 export const requestCategories=['Envio de documentos','Admissão','Demissão','Alteração cadastral','Outros serviços']
@@ -39,14 +43,23 @@ export function changePreparation(office,clientId,kind,action,value){
 }
 export function directObligationChoices(obligations,clientId){
  if(!id(clientId))return []
- return rows(obligations).flatMap(o=>{
-  if(!o||!id(o.id)||o.deletedAt)return []
+ const source=rows(obligations),counts=new Map()
+ for(const o of source){const key=id(o?.id);if(key)counts.set(key,(counts.get(key)||0)+1)}
+ return source.flatMap(o=>{
+  if(!o||!id(o.id)||counts.get(id(o.id))!==1||o.deletedAt)return []
   const links=rows(o.clientes).filter(l=>l&&id(l.clienteId)===id(clientId)&&(!l.entityType||l.entityType==='client')&&(!l.entidadeTipo||['client','cliente','direto'].includes(l.entidadeTipo)))
   if(links.length!==1)return []
-  const l=links[0],status=norm(l.status||o.status)
+  const l=links[0];let status=norm(l.status||o.status)
   if(['cancelado','cancelada','nao se aplica','nao aplicavel'].includes(status))return []
+  if(o.quantitativo){
+   const total=Number(l.quantidadePessoas),recorded=l.quantidadeConcluida
+   if(!validPeople(l.quantidadePessoas)||total<=0||recorded!=null&&(!validPeople(recorded)||Number(recorded)>total))status=''
+   else if(recordedPeople(l)>=total)status='concluida'
+   else if(status!=='aguardando cliente'&&(recorded!=null||['pendente','em andamento','concluido','concluida','entregue','recebido'].includes(status)))status=recordedPeople(l)>0?'em andamento':'pendente'
+  }
   const done=['concluido','concluida','entregue','recebido'].includes(status)
-  return [{id:id(o.id),internalLabel:str(o.nome||o.titulo,120)||'Obrigação',due:date(l.vencimento||o.vencimento),competence:month(l.competencia||o.competencia),status:done?'Concluída':status==='em andamento'?'Em andamento':'Pendente'}]
+  const department=publicDepartment(o.categoria)
+  return [{id:id(o.id),internalLabel:str(o.nome||o.titulo,120)||'Obrigação',due:date(l.vencimento||o.vencimento),competence:obligationCompetence(l.competencia||o.competencia),status:done?'Concluída':status==='em andamento'?'Em andamento':status==='aguardando cliente'?'Aguardando cliente':status==='pendente'?'Pendente':'Situação não informada',...(department?{department}:{})}]
  })
 }
 export function preparedObligations(obligations,clientId,drafts){

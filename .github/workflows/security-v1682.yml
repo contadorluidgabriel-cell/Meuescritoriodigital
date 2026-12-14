@@ -1,0 +1,98 @@
+name: MED e Portal - Segurança V16.8.2
+on:
+  push:
+    branches: [estabilizacao/v16-8]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  push-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Testar restrição de dispositivos entre dois escritórios
+        env:
+          PGPASSWORD: isolated_test_only
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon;
+          create role authenticated;
+          create role service_role;
+          create role med_portal_runtime nosuperuser nocreaterole nocreatedb nobypassrls;
+          create schema med_security;
+          grant usage on schema med_security to anon,authenticated,service_role,med_portal_runtime;
+          create table med_security.portal_v16_accounts(workspace_id uuid,client_id text,primary key(workspace_id,client_id));
+          insert into med_security.portal_v16_accounts values
+            ('00000000-0000-4000-8000-000000000001','client-a'),
+            ('00000000-0000-4000-8000-000000000002','client-b');
+          alter table med_security.portal_v16_accounts enable row level security;
+          grant select on med_security.portal_v16_accounts to med_portal_runtime;
+          create policy fixture_scope on med_security.portal_v16_accounts to med_portal_runtime using (workspace_id='00000000-0000-4000-8000-000000000001');
+          SQL
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f homologacao/push-devices.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          insert into med_security.portal_v16_push_devices values
+            ('https://fcm.googleapis.com/fcm/send/fixture-a','00000000-0000-4000-8000-000000000001','client-a','doc-a','00000000-0000-4000-8000-000000000011',now()+interval '90 days'),
+            ('https://fcm.googleapis.com/fcm/send/fixture-b','00000000-0000-4000-8000-000000000002','client-b','doc-b','00000000-0000-4000-8000-000000000012',now()+interval '90 days');
+          SQL
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f homologacao/release/security-v1682-push-scope.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if has_table_privilege('anon','med_security.portal_v16_push_devices','SELECT,INSERT,UPDATE,DELETE')
+              or has_table_privilege('authenticated','med_security.portal_v16_push_devices','SELECT,INSERT,UPDATE,DELETE')
+              or has_table_privilege('service_role','med_security.portal_v16_push_devices','SELECT,INSERT,UPDATE,DELETE')
+            then raise exception 'Unexpected direct access'; end if;
+          end $$;
+          set role med_portal_runtime;
+          do $$
+          declare affected int;
+          begin
+            if (select count(*) from med_security.portal_v16_push_devices) <> 1 then raise exception 'Cross-office visibility'; end if;
+            if not exists(select 1 from med_security.portal_v16_push_devices where client_id='client-a') then raise exception 'Own device hidden'; end if;
+            update med_security.portal_v16_push_devices set expires_at=now()+interval '1 day' where client_id='client-b';
+            get diagnostics affected=row_count;
+            if affected<>0 then raise exception 'Cross-office update'; end if;
+            delete from med_security.portal_v16_push_devices where client_id='client-b';
+            get diagnostics affected=row_count;
+            if affected<>0 then raise exception 'Cross-office delete'; end if;
+            begin
+              insert into med_security.portal_v16_push_devices values ('https://fcm.googleapis.com/fcm/send/foreign-fixture','00000000-0000-4000-8000-000000000002','client-b','doc-b','00000000-0000-4000-8000-000000000012',now()+interval '90 days');
+              raise exception 'Cross-office insert permitted';
+            exception when insufficient_privilege then null;
+            end;
+            begin
+              update med_security.portal_v16_push_devices set workspace_id='00000000-0000-4000-8000-000000000002',client_id='client-b' where client_id='client-a';
+              raise exception 'Cross-office reassignment permitted';
+            exception when insufficient_privilege then null;
+            end;
+            insert into med_security.portal_v16_push_devices values ('https://fcm.googleapis.com/fcm/send/own-fixture','00000000-0000-4000-8000-000000000001','client-a','doc-a','00000000-0000-4000-8000-000000000011',now()+interval '90 days');
+            update med_security.portal_v16_push_devices set expires_at=now()+interval '1 day' where client_id='client-a';
+            get diagnostics affected=row_count;
+            if affected<>2 then raise exception 'Own update failed'; end if;
+            delete from med_security.portal_v16_push_devices where endpoint='https://fcm.googleapis.com/fcm/send/own-fixture';
+            get diagnostics affected=row_count;
+            if affected<>1 then raise exception 'Own delete failed'; end if;
+          end $$;
+          reset role;
+          do $$ begin
+            if (select count(*) from med_security.portal_v16_push_devices)<>2 then raise exception 'Fixture data lost'; end if;
+            if not exists(select 1 from med_security.portal_v16_push_devices where client_id='client-b') then raise exception 'Foreign device lost'; end if;
+          end $$;
+          SQL
+          echo SECURITY_PUSH_SCOPE_OK

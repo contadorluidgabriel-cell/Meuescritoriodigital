@@ -15,6 +15,7 @@ export function applyMonthNavigationV144(root){
   s=replace(s,"  function closeMonth() {","  function generateSelectedRecurrences(){\n    if(!fullFinanceAdmin)return\n    const rows=buildRecurringEntries(office,competence,prefix=>uid(prefix)),count=rows.receivables.length+rows.payables.length\n    if(!count){setNotice('Nenhum lançamento recorrente pendente neste mês.');return}\n    if(!window.confirm('Gerar '+count+' lançamento(s) recorrente(s) para '+monthLabel(competence)+'?'))return\n    update(draft=>{const fresh=buildRecurringEntries(draft,competence,prefix=>uid(prefix));draft.finance=[...(draft.finance||[]),...fresh.receivables];draft.financePayables=[...(draft.financePayables||[]),...fresh.payables]});setNotice('Recorrências geradas para '+monthLabel(competence)+'.')\n  }\n  function closeMonth() {")
   // Put explicit action alongside the navigation rather than creating records by browsing.
   s=replace(s,"<MonthNavigator label={['movimentos','fluxo'].includes(tab)?'Mês do caixa':'Competência'} value={competence} onChange={setCompetence}/>","<div className=\"med-month-actions\"><MonthNavigator label={['movimentos','fluxo'].includes(tab)?'Mês do caixa':'Competência'} value={competence} onChange={setCompetence}/>{fullFinanceAdmin&&competence!==currentMonth()&&(office.financeRecurrences||[]).some(r=>r.ativo!==false)?<button type=\"button\" onClick={generateSelectedRecurrences}>Gerar recorrências do mês</button>:null}</div>")
+  s=s.replace(/buildRecurringEntries\((office|draft),\s*competence,\s*prefix\s*=>\s*uid\(prefix\)\)/g,'buildRecurringEntries($1, competence)')
   return s
  })
  edit(root,'src/components/FinanceProReact.jsx',s=>{
@@ -25,6 +26,7 @@ export function applyMonthNavigationV144(root){
   s=replace(s,"const billingVariation = previous.billed > 0 ?","const billingVariation = competence && previous.billed > 0 ?")
   s=replace(s,"{billingVariation == null ? 'Sem base no mês anterior'","{!competence?'Todas as competências':billingVariation == null ? 'Sem base no mês anterior'")
   s=replace(s,"setClientFilter(''); setPartnerFilter(''); setCompetence(''); setStatus(''); setQuery('')","setClientFilter(''); setPartnerFilter(''); setStatus(''); setQuery('')")
+  s=s.replace(/, makeId: \(\) => uid\('fin'\)(?=\s*\}\))/g,'')
   return s
  })
  edit(root,'src/components/TasksReactBase.jsx',s=>{

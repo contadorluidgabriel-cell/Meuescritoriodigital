@@ -6,7 +6,13 @@ const binding={userId:id,alias,document:'00000000000000'}
 const user={id,email:alias,app_metadata:{portal_only:true},email_confirmed_at:'2026-12-10'}
 test('CPF/CNPJ format including alphanumeric, never remove letters',()=>{assert.equal(normalizePortalDocument('123.456.789-01'),'12345678901');assert.equal(normalizePortalDocument('ab.cde.fgh/ijkl-12'),'ABCDEFGHIJKL12');assert.equal(normalizePortalDocument('1234<script>'),null);assert.equal(normalizePortalDocument(null),null)})
 test('temporary password and alias use Web Crypto',()=>{const passwords=new Set(Array.from({length:50},()=>generateTemporaryPassword()));assert.equal(passwords.size,50);for(const p of passwords){assert.match(p,/^[A-Za-z0-9_-]{24}$/);assert.equal(passwordIssue(p),'')}assert.match(generatePortalAlias(),/^portal-[0-9a-f]{32}@portal\.invalid$/)})
-test('password policy rejects weak, repeated, document and bcrypt truncation',()=>{for(const p of ['12345678','aaaaaaaaaaaaaaaa','12345678901234567890','00000000000000foo','senha123456789012','á'.repeat(40)])assert.ok(passwordIssue(p,binding.document));assert.equal(passwordIssue('A phrase with several words'), '');assert.equal(passwordIssue('x'.repeat(63)+'A'),'')})
+test('password policy accepts eight characters and rejects weak passwords and truncation',()=>{
+ for(const p of ['T7m4F2x','12345678','qwertyui','aaaaaaaa','12345678901234567890','00000000000000foo','senha123456789012','á'.repeat(40)])assert.ok(passwordIssue(p,binding.document))
+ assert.equal(passwordIssue('T7m4F2x'),'Use pelo menos 8 caracteres.')
+ assert.equal(passwordIssue('T7m4F2x!'),'')
+ assert.equal(passwordIssue('A phrase with several words'),'')
+ assert.equal(passwordIssue('x'.repeat(63)+'A'),'')
+})
 test('only confirmed portal identity matches the server binding',()=>{assert.equal(matchesPortalIdentity(user,binding),true);for(const x of [{...user,app_metadata:{}},{...user,email:'admin@example.invalid'},{...user,id:'other'},{...user,is_anonymous:true},{...user,email_confirmed_at:null},{...user,banned_until:'2099-01-01'}])assert.equal(matchesPortalIdentity(x,binding),false)})
 test('create user uses provider with external app metadata, returns no password',async()=>{let args;const result=await createPortalIdentity({createUser:async a=>{args=a;return {data:{user},error:null}}},{alias,password:'safe-test-credential-abc'});assert.deepEqual(args.app_metadata,{portal_only:true});assert.deepEqual(result,{userId:id,alias});assert.equal(Object.hasOwn(result,'password'),false)})
 test('reset cannot target any internal user or another alias',async()=>{let updates=0;const admin={getUserById:async()=>({data:{user:{...user,app_metadata:{}}}}),updateUserById:async()=>{updates++;return {data:{user}}}};await assert.rejects(updatePortalPassword(admin,binding,'safe-new-passphrase'));assert.equal(updates,0)})

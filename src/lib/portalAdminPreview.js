@@ -11,7 +11,9 @@ const cents=v=>Math.round(Number(v||0)*100)
 const same=(a,b)=>Boolean(id(a))&&id(a)===id(b)
 const direct=r=>r&&typeof r==='object'&&(!r.entityType||r.entityType==='client')&&(!r.entidadeTipo||['cliente','client','direto'].includes(r.entidadeTipo))
 export function directPreviewProcesses(processes,clientId){
- return rows(processes).filter(p=>direct(p)&&same(p.clientId,clientId)&&id(p.id)&&!p.deletedAt)
+ const source=rows(processes),counts=new Map()
+ for(const p of source){const key=id(p?.id);if(key)counts.set(key,(counts.get(key)||0)+1)}
+ return source.filter(p=>direct(p)&&same(p.clientId,clientId)&&id(p.id)&&counts.get(id(p.id))===1&&!p.deletedAt)
 }
 export function previewFinance(charges,clientId,day=''){
  return rows(charges).filter(c=>direct(c)&&same(c.clienteId,clientId)&&id(c.id)&&!c.deletedAt).map(c=>{

@@ -174,13 +174,16 @@ export function setProcessStepStatus(process = {}, stepId, status, { waitingTarg
 
   const normalizedStatus = normalizeProcessStepStatus(status)
   const statusDependency = waitingDependencyFromStatus(normalizedStatus)
+  const previousDependency = waitingDependencyFromStatus(target.status) || normalizeProcessDependency(target.responsavelTipo)
+  const newWaiting = Boolean(statusDependency && (statusDependency !== previousDependency || processStepSettled(target)))
   const updated = initializeProcessStep({
     ...target,
     status: normalizedStatus,
     responsavelTipo: statusDependency || target.responsavelTipo || 'interno',
     aguardandoEm: waitingTarget !== '' ? String(waitingTarget || '').trim() : String(target.aguardandoEm || '').trim(),
     concluidoEm: processStepSettled(normalizedStatus) ? (target.concluidoEm || baseDate) : '',
-    aguardandoDesde: statusDependency ? (target.aguardandoDesde || baseDate) : target.aguardandoDesde || '',
+    aguardandoDesde: statusDependency ? (newWaiting ? baseDate : target.aguardandoDesde || baseDate) : target.aguardandoDesde || '',
+    proximaRevisao: newWaiting ? '' : target.proximaRevisao,
   }, baseDate)
 
   next.etapas = (next.etapas || []).map(step => String(step.id) === String(stepId) ? updated : step)

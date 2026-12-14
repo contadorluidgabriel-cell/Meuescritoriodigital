@@ -294,6 +294,7 @@ export default function FinanceProReact({ office, update, sync, initialClientId 
     setNotice(`${additions.length} cobrança${additions.length === 1 ? '' : 's'} recorrente${additions.length === 1 ? '' : 's'} gerada${additions.length === 1 ? '' : 's'}.`)
   }
   function generateDocument(charge, type) {
+    if (type === 'invoice' && String(charge.status || '').toLowerCase() === 'cancelado') { setNotice('Não é possível emitir fatura de cobrança cancelada.'); return }
     const client = clientsById.get(String(charge.clienteId)) || {}
     const summary = paymentSummary(charge)
     if (type === 'receipt' && summary.receivedCash <= 0.009) { setNotice('Registre um recebimento antes de gerar o recibo.'); return }

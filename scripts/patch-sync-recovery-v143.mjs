@@ -4,7 +4,7 @@ function replace(s,a,b){if(s.includes(b))return s;if(!s.includes(a))throw Error(
 export function applySyncRecoveryV143(root){
  edit(root,'src/hooks/useOfficeData.js',s=>{
   if(s.includes('MED_SYNC_RECOVERY_V143'))return s
-  s="import { rebasePendingOffice } from '../lib/syncRecovery.js'\n"+s
+  s="import { rebasePendingOffice } from '../lib/syncRecovery.js'\nimport { downloadOfficeRecovery } from '../lib/officeRecoveryDownload.js'\n"+s
   s=replace(s,"  const [office, setOfficeState] = useState(loadOffice)","  const [office, setOfficeState] = useState(loadOffice)\n  const officeRef=useRef(office)\n  const [syncConflict,setSyncConflict]=useState(false)\n  const activeSave=useRef(null)\n  const generation=useRef(0)\n  const installOffice=useCallback(value=>{officeRef.current=value;setOfficeState(value)},[])")
   // All hydration and refresh installations also update the current state ref.
   s=s.replaceAll('setOfficeState(remote)','installOffice(remote)').replaceAll('setOfficeState(next)','installOffice(next)').replaceAll('setOfficeState(local)','installOffice(local)')
@@ -53,10 +53,7 @@ export function applySyncRecoveryV143(root){
   s=replace(s,"    if (!id || id === workspaceIdRef.current) return\n    clearSyncRetry()","    if (!id || id === workspaceIdRef.current) return\n    if(dirtyVersion.current>syncedVersion.current||activeSave.current){setSync('Sincronize as alterações antes de trocar de escritório.');return}\n    clearSyncRetry()")
   s=replace(s,"    if (!workspaceIdRef.current || dirtyVersion.current > syncedVersion.current) return false\n    const result = await loadWorkspace(workspaceIdRef.current)","    if (!workspaceIdRef.current || dirtyVersion.current > syncedVersion.current || !cloudWriteAllowed.current) return false\n    const start=generation.current,workspaceId=workspaceIdRef.current\n    const result = await loadWorkspace(workspaceId)\n    if(start!==generation.current||workspaceId!==workspaceIdRef.current||dirtyVersion.current>syncedVersion.current)return false")
   s=replace(s,"  return { office, update, ready, sync, access, switchWorkspace, refreshWorkspace }",`  const downloadSyncBackup=useCallback(()=>{
-    const blob=new Blob([JSON.stringify({workspaceId:workspaceIdRef.current,createdAt:new Date().toISOString(),office:officeRef.current},null,2)],{type:'application/json'})
-    const url=URL.createObjectURL(blob),a=document.createElement('a')
-    a.href=url;a.download='MED-recuperacao-local-'+new Date().toISOString().slice(0,10)+'.json'
-    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+    return downloadOfficeRecovery(officeRef.current,workspaceIdRef.current)
   },[])
   const recoverCloud=useCallback(async()=>{
     if(!window.confirm('Os dados locais serão mantidos em uma cópia de recuperação, mas esta sessão passará a exibir os dados da nuvem. Confirma?'))return

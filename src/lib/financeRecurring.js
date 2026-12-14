@@ -1,4 +1,4 @@
-import { monthlyFeeForCompetence } from './financeEditing.js'
+import { monthlyFeeForCompetence, rescaleShared } from './financeEditing.js'
 import { normalizedSharedClientFields, SETTLEMENT_PENDING } from './sharedWork.js'
 
 const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'
@@ -21,7 +21,7 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
     .filter(client => {
       const id = String(client?.id || '')
       const monthlyValue = monthlyFeeForCompetence(client, competence)
-      return id
+      const eligible = id
         && client?.status !== 'Inativo'
         && client?.relacionamento === 'Recorrente'
         && (!client.dataEntrada || String(client.dataEntrada).slice(0,7)<=competence)
@@ -29,9 +29,11 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
         && monthlyValue > 0
         && (!clientId || id === String(clientId))
         && !existing.has(id)
+      if (eligible) existing.add(id)
+      return eligible
     })
     .map(client => {
-      const requestedDay = Math.max(1, Number(client?.vencimento) || 10)
+      const requestedDay = Math.max(1, Math.trunc(Number(client?.vencimento) || 10))
       const lastDay = new Date(year, month, 0).getDate()
       const dueDay = Math.min(requestedDay, lastDay)
       const monthlyValue = monthlyFeeForCompetence(client, competence)
@@ -49,7 +51,13 @@ export function buildMissingRecurringCharges({ clients = [], finance = [], compe
       }
 
       if (client?.perfilAtendimento !== 'Compartilhado') return base
-      const shared = normalizedSharedClientFields({ ...client, mensalidade: monthlyValue })
+      // The stored split describes the current monthly fee. A historical fee
+      // must not inherit amounts that add up to the new fee after a price change.
+      const currentFee = Number(client.mensalidade ?? client.honorario ?? 0)
+      const current = normalizedSharedClientFields({ ...client, mensalidade: currentFee > 0 ? currentFee : monthlyValue })
+      const shared = currentFee > 0 && Math.round(currentFee * 100) !== Math.round(monthlyValue * 100)
+        ? rescaleShared({ ...current, compartilhado: true, valor: currentFee }, monthlyValue)
+        : current
       return {
         ...base,
         compartilhado: true,

@@ -11,9 +11,10 @@ const levelWeight = { critical: 0, attention: 1, info: 2 }
 
 export function daysBetween(baseDate, targetDate) {
   const parse = value => {
-    const [year, month, day] = String(value || '').split('-').map(Number)
-    if (!year || !month || !day) return null
-    return new Date(year, month - 1, day)
+    const iso = String(value || '')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null
+    const date = new Date(iso + 'T12:00:00Z')
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === iso ? date : null
   }
   const base = parse(baseDate)
   const target = parse(targetDate)
@@ -57,6 +58,7 @@ function collectOperationNotifications(office, day, daysBefore) {
       title: operationTitle(event),
       subtitle: `${event.client} · ${deadlineCopy(event.days)}`,
       clientId: event.clientId || '',
+      entityType: event.entityType || 'client',
       id: event.id,
       date: event.date,
       days: event.days,

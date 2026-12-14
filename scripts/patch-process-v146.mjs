@@ -15,7 +15,7 @@ export function applyProcessV146(root){
   s=replace(s,"if (index < 0) return { process: next, changed: false, error: 'Etapa não encontrada.' }","if (index < 0) return { process: next, changed: false, error: 'Etapa não encontrada.' }\n  if(processStepSettled(steps[index]))return {process:next,changed:false,error:'Selecione uma etapa pendente.'}")
   s=replace(s,"{ waitingTarget = '', baseDate = today() } = {}","{ waitingTarget, baseDate = today() } = {}")
   s=replace(s,"if (!target) return { process: next, changed: false, error: 'Etapa não encontrada.' }","if (!target || target.ativa===false) return { process: next, changed: false, error: 'Etapa não encontrada ou inativa.' }")
-  s=replace(s,"aguardandoEm: waitingTarget !== '' ? String(waitingTarget || '').trim()","aguardandoEm: waitingTarget !== undefined ? String(waitingTarget || '').trim()")
+  s=replace(s,"aguardandoEm: waitingTarget !== '' ? String(waitingTarget || '').trim()","aguardandoEm: waitingTarget !== undefined ? String(waitingTarget || '').trim() : newWaiting ? ''")
   s=replace(s,"  if (!reopening) return result","  if (!result.changed || !reopening) return result")
   return s
  })

@@ -1,0 +1,61 @@
+name: MED - Auditoria visual V16
+on:
+  push:
+    branches: [med-v16-7-auditoria, med-v16-7-1-push, estabilizacao/v16-8]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verificar Node
+        run: node --version
+      - name: Restaurar dependências
+        run: |
+          node scripts/restore-lockfile.mjs
+          npx -y pnpm@11.19.0 install --frozen-lockfile
+          npm ci --prefix homologacao
+      - name: Compilar fontes e validar regressão
+        run: |
+          npx -y pnpm@11.19.0 build
+          npx -y pnpm@11.19.0 test
+          node --test homologacao/drive-documents.test.mjs homologacao/portal/presentation.test.mjs homologacao/release/*.test.mjs
+      - name: Conferir identidade do MED e do Portal
+        run: |
+          node homologacao/release/build.mjs "$RUNNER_TEMP/med-portal-candidate"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          import {execFileSync} from 'node:child_process'
+          const read = path => JSON.parse(readFileSync(path, 'utf8'))
+          const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim()
+          assert.match(sourceCommit, /^[a-f0-9]{40}$/)
+          assert.equal(sourceCommit, process.env.GITHUB_SHA)
+          const {version} = read('package.json')
+          assert.deepEqual(read('dist/release.json'), {version, application: 'med', sourceCommit})
+          assert.deepEqual(read(process.env.RUNNER_TEMP + '/med-portal-candidate/public/release.json'), {version, application: 'portal-cliente', sourceCommit})
+          console.log('RELEASE_IDENTITY_OK', version, sourceCommit)
+          JS
+      - name: Medir tamanho dos artefatos compilados
+        run: node audit/asset-budget.mjs "$RUNNER_TEMP/med-portal-candidate/public"
+      - name: Verificar geração e renderização de documentos financeiros
+        run: |
+          if ! command -v pdftoppm >/dev/null || ! command -v pdftotext >/dev/null || ! command -v pdfinfo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y poppler-utils
+          fi
+          node audit/finance-pdf-smoke.mjs "$RUNNER_TEMP/finance-pdf-audit"
+      - name: Preparar Chromium
+        run: node homologacao/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Auditoria visual local
+        env:
+          MED_AUDIT_INSTALL_BROWSER: "false"
+        run: node audit/run-browser.mjs

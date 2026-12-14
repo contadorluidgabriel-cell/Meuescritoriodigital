@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "med-v16-homologacao": false
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

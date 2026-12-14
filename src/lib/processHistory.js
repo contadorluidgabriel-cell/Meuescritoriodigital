@@ -43,7 +43,7 @@ function changes(old,row){
   const previous=steps.get(id(step.id)),name=text(step.nome||'Etapa')
   if(!previous){add('etapa',name+' · adicionada');continue}
   if(previous.status!==step.status)add('etapa',name+' · '+text(previous.status||'Pendente')+' → '+text(step.status||'Pendente'))
-  if(['prazoEtapa','proximaRevisao','aguardandoEm','responsavelTipo','nome','ativa','ordem'].some(k=>!equal(previous[k]??'',step[k]??'')))add('acompanhamento',name+' · acompanhamento ou configuração atualizada')
+  if(['prazoEtapa','proximaRevisao','aguardandoEm','aguardandoDesde','responsavelTipo','nome','ativa','ordem'].some(k=>!equal(previous[k]??'',step[k]??'')))add('acompanhamento',name+' · acompanhamento ou configuração atualizada')
  }
  for(const step of old.etapas||[])if(!updated.has(id(step.id)))add('etapa',text(step.nome||'Etapa')+' · removida')
  if(!equal(old.etapaAtual??0,row.etapaAtual??0))add('etapa','Etapa atual alterada')

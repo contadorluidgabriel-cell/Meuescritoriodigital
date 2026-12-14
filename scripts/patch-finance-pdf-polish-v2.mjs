@@ -39,7 +39,7 @@ export function applyFinancePdfPolishV2(root) {
   const overdueByStatus = rawStatus.includes('atras') || rawStatus.includes('venc')
   const overdueByDate = !receipt && !settled && Boolean(charge.vencimento) && String(charge.vencimento) < todayIso
   const overdue = overdueByStatus || overdueByDate
-  const status = receipt || settled ? 'Recebido' : overdue ? 'Vencida' : (charge.status || 'Pendente')
+  const status = rawStatus === 'cancelado' ? 'Cancelado' : settled ? 'Recebido' : receipt ? 'Parcial' : overdue ? 'Vencida' : (charge.status || 'Pendente')
   const style = statusStyle(status)
   const statusWidth = Math.min(110, Math.max(66, textWidth(status, 8.2, true) + 26))
 

@@ -97,3 +97,21 @@ export function addTaskProgress(tasks = [], taskId, amount) {
   nextTasks[index] = { ...task, quantidadeConcluida: current, updatedAt: new Date().toISOString() }
   return { tasks: nextTasks, changed: true, task: nextTasks[index] }
 }
+
+/** Apply quick actions to the current mutation draft, never to an old rendered list. */
+export function applyQuickTaskAction(draft, taskId, action = {}) {
+  const tasks = Array.isArray(draft.tasks) ? draft.tasks : []
+  let result
+  if (action.type === 'complete') result = completeTask(tasks, taskId)
+  else if (action.type === 'progress') result = addTaskProgress(tasks, taskId, action.amount)
+  else if (action.type === 'subtask') {
+    const task = tasks.find(item => String(item.id) === String(taskId))
+    const subtasks = Array.isArray(task?.subtarefas) ? task.subtarefas : []
+    const index = action.subtaskId
+      ? subtasks.findIndex(item => String(item.id) === String(action.subtaskId))
+      : action.index
+    result = toggleSubtask(tasks, taskId, index)
+  } else return { changed: false, error: 'Ação de tarefa inválida.' }
+  if (result.changed) draft.tasks = result.tasks
+  return result
+}
