@@ -1,3 +1,4 @@
+import { mergeObligationDetails } from '../lib/obligationExecution.js'
 import {ClientContactActions,useClientCommunication} from './ClientCommunication.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { today, uid } from '../lib/storage.js'
@@ -320,9 +321,21 @@ export default function ObligationsWorkspace({ office, update, sync, onNavigate,
 
   function saveClientDetails(clientRows) {
     const obligationId = details.obligation.id
-    update(draft => { draft.obligations = (draft.obligations || []).map(item => String(item.id) === String(obligationId) ? { ...item, clientes: clientRows, clientesIds: clientRows.map(link => String(link.clienteId)) } : item) })
+    let saved = false
+    const accepted = update(draft => {
+      const matches = (draft.obligations || []).filter(item => String(item.id) === String(obligationId))
+      if (matches.length !== 1 || Boolean(matches[0].quantitativo) !== Boolean(details.obligation.quantitativo)) return
+      const current = matches[0]
+      const merged = mergeObligationDetails(details.obligation.clientes || [], clientRows, current.clientes || [], row => entityKey(inferLinkType(row, clientsById, linkedCompaniesById), row.clienteId))
+      if (!merged.ok) return
+      current.clientes = merged.rows
+      current.clientesIds = merged.rows.map(link => String(link.clienteId))
+      saved = true
+    })
+    if (accepted === false || !saved) return false
     setDetails(null)
     setNotice('Situações atualizadas.')
+    return true
   }
 
   function openNewModel() {
