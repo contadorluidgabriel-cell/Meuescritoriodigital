@@ -29,12 +29,12 @@ let account=null
 let lastConsultedAt=0
 let selected=null
 let moreOpen=false
-let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false
+let sessionGeneration=0,refreshId=0,refreshPending=null,refreshController=null,authorizedAt=0,accountSignature='',expiryTimer=null,loggingOut=false,recoveringSession=false
 const AUTH_FRESH_MS=15000,AUTH_MAX_MS=30000,REQUEST_TIMEOUT_MS=10000
 const monotonicNow=()=>performance.now()
 function invalidateOverview(){if(bell){bell.hidden=true;bell.querySelector('span').textContent='';bell.setAttribute('aria-label','Notificações')}if(profile)profile.hidden=true;lastConsultedAt=0;++sessionGeneration;++refreshId;refreshController?.abort();refreshController=null;refreshPending=null;authorizedAt=0;accountSignature='';clearTimeout(expiryTimer);expiryTimer=null}
 function authorizationExpired(){return !!account&&monotonicNow()-authorizedAt>=AUTH_MAX_MS}
-function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}},AUTH_MAX_MS+20)}
+function scheduleExpiry(){clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(authorizationExpired())suspendOverview('Confirmando sua sessão.',true)},AUTH_MAX_MS+20)}
 let financeStatus='payable',financePeriod='all',financeTab='charges',financeLimit=25,historyPeriod='all',historyLimit=25
 let renderedDay='',agendaMonth='',agendaCategory='all',agendaDay='',agendaLimit=30
 const AGENDA_PAGE_SIZE=30
@@ -129,6 +129,7 @@ async function api(route,body,signal) {
 function signIn(mode='login',activationCode='') {
   invalidateOverview()
   loggingOut=false
+  recoveringSession=false
   account=null
   selected=null
   moreOpen=false
@@ -182,6 +183,19 @@ function signIn(mode='login',activationCode='') {
   root.replaceChildren(form)
   if(mode==='login'&&currentInstallMode()!=='installed')root.append(installCard())
   root.setAttribute('aria-busy','false')
+}
+// A temporary transport failure is not a revoked session. Remove all private UI,
+// then recover only through a fresh authenticated server response.
+function suspendOverview(message='Não foi possível confirmar a conexão.', retry=false){
+  if(loggingOut)return
+  signIn()
+  recoveringSession=true
+  const card=node('section',null,{className:'login-card'})
+  card.append(node('h1','Reconectar ao portal'),node('p',message),node('p','Os dados ficam protegidos até que o acesso seja confirmado novamente.'),button('Tentar novamente',()=>void refresh(true)),button('Entrar com outra conta',()=>{say();signIn()}))
+  root.replaceChildren(card)
+  root.setAttribute('aria-busy','false')
+  say()
+  if(retry&&!document.hidden&&navigator.onLine!==false)void refresh()
 }
 function article(title,...lines) {
   const el=node('article')
@@ -346,7 +360,7 @@ function glyph(key){
 }
 async function navigate(key,filter){
  if(loggingOut||!account||!portalUtilitySections(account.permissions).includes(key))return
- if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
+ if(authorizationExpired()){suspendOverview('Confirmando sua sessão.',true);return}
  if(key==='finance'&&filter){financeStatus=filter;financePeriod='all';financeTab='charges';financeLimit=25}
  if(key==='agenda'&&typeof filter==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(filter)){agendaMonth=filter.slice(0,7);agendaDay=filter;agendaCategory='all';agendaLimit=AGENDA_PAGE_SIZE}else if(key==='agenda'&&!agendaMonth)agendaMonth=portalToday().slice(0,7)
  selected=key;moreOpen=false;say();render()
@@ -899,7 +913,7 @@ function refresh(focus=false) {
       const signature=JSON.stringify(data)
       const changed=!account||signature!==accountSignature||renderedDay!==portalToday()
       const recheckDevice=!account||account.pushAvailable!==data.pushAvailable||account.permissions?.notices!==data.permissions?.notices
-      account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
+      recoveringSession=false;account=data;accountSignature=signature;lastConsultedAt=Date.now();authorizedAt=monotonicNow();scheduleExpiry()
       if(recheckDevice)pushReconciliation=reconcilePushDevice(data,sessionGeneration)
       // Do not rebuild unchanged DOM or interrupt an open PIX/details section.
       if(changed)render()
@@ -907,8 +921,8 @@ function refresh(focus=false) {
       if(focus)root.focus()
     } catch(error) {
       if(id!==refreshId||loggingOut)return
-      signIn()
-      if(error.status!==401)say(error.name==='AbortError'?'Não foi possível confirmar a sessão. Entre novamente.':error.message)
+      if(error.status===401||error.status===403){signIn();say('Sessão encerrada ou acesso indisponível. Entre novamente.')}
+      else suspendOverview('Conexão temporariamente indisponível. O Portal tentará reconectar automaticamente.')
     } finally {
       clearTimeout(timeout)
       if(id===refreshId){refreshPending=null;refreshController=null;root.setAttribute('aria-busy','false')}
@@ -933,15 +947,18 @@ logout.addEventListener('click',async()=>{
 })
 // A restored page or returning to the app must revalidate before exposing private data.
 function resumeSession(){
-  if(loggingOut||!account||document.hidden)return
-  if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.');return}
+  if(loggingOut||document.hidden||navigator.onLine===false)return
+  if(recoveringSession){void refresh();return}
+  if(!account)return
+  if(authorizationExpired()){suspendOverview('Confirmando sua sessão.',true);return}
   if(renderedDay!==portalToday()||monotonicNow()-authorizedAt>=AUTH_FRESH_MS)void refresh()
 }
 window.addEventListener('pagehide',event=>{if(event.persisted){invalidateOverview();account=null;root.replaceChildren();logout.hidden=true}})
 window.addEventListener('pageshow',event=>{if(event.persisted){signIn();void refresh()}})
-window.addEventListener('offline',()=>{if(account){signIn();say('Sem conexão. Reconecte-se e abra o Portal novamente.')}})
+window.addEventListener('offline',()=>{if(account||recoveringSession)suspendOverview('Sem conexão. O Portal reconectará quando a internet voltar.')})
+window.addEventListener('online',resumeSession)
 window.addEventListener('focus',resumeSession)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&account){if(authorizationExpired()){signIn();say('Sessão não confirmada. Entre novamente.')}else void refresh()}})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(account||recoveringSession)){if(authorizationExpired())suspendOverview('Confirmando sua sessão.',true);else void refresh()}})
 setInterval(resumeSession,5000)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const activationCode=fragment.get('primeiro-acesso')
