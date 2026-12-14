@@ -12,7 +12,8 @@ const pad = value => String(value).padStart(2, '0')
 function parseDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
   if (!match) return null
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12)
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12)
+  return today(date) === String(value) ? date : null
 }
 
 export function addDays(value, amount) {
@@ -172,7 +173,7 @@ export function collectCommandCenterItems(office = {}, { day = today(), daysBefo
   const workByKey = new Map(work.map(item => [item.key, item]))
   const alerts = collectOfficeNotifications(office, { day, daysBefore }).map(alert => {
     if (alert.category === 'operation') {
-      const prefix = alert.type === 'task' ? `task:${alert.id}` : alert.type === 'process' ? `process:${alert.id}` : `obligation:${alert.id}:${alert.clientId}`
+      const prefix = alert.type === 'task' ? `task:${alert.id}` : alert.type === 'process' ? `process:${alert.id}` : `obligation:${alert.id}:${alert.entityType || 'client'}:${alert.clientId}`
       const matching = workByKey.get(prefix)
       if (matching) return matching
     }
@@ -193,7 +194,7 @@ export function collectCommandCenterItems(office = {}, { day = today(), daysBefo
 
   const merged = new Map()
   ;[...work, ...alerts].forEach(item => {
-    const key = item.type === 'task' ? `task:${item.id}` : item.type === 'process' ? `process:${item.id}` : item.type === 'obligation' ? `obligation:${item.id}:${item.clientId}` : item.key
+    const key = item.type === 'task' ? `task:${item.id}` : item.type === 'process' ? `process:${item.id}` : item.type === 'obligation' ? `obligation:${item.id}:${item.entityType || 'client'}:${item.clientId}` : item.key
     const current = merged.get(key)
     if (!current || Number(item.score || 0) > Number(current.score || 0)) merged.set(key, item)
   })
@@ -237,7 +238,7 @@ export function buildWeekPlan(office = {}, { day = today() } = {}) {
 }
 
 function completionDateForWork(item, source) {
-  if (item.type === 'task') return String(source.updatedAt || '').slice(0, 10)
+  if (item.type === 'task') return String(source.completedAt || source.updatedAt || '').slice(0, 10)
   if (item.type === 'process') return String(source.dataConclusao || source.updatedAt || '').slice(0, 10)
   if (item.type === 'obligation') return String(source.concluidoEm || source.updatedAt || '').slice(0, 10)
   return ''
@@ -290,7 +291,7 @@ export function buildClientTimeline(office = {}, clientId = '') {
 
   ;(office.tasks || []).filter(task => String(task.clientId || '') === id).forEach(task => {
     if (task.prazo) push({ key: `task-due-${task.id}`, type: 'task', date: task.prazo, title: task.titulo || 'Tarefa', detail: `Prazo · ${task.status || 'Pendente'}` })
-    if (isDone(task.status) && task.updatedAt) push({ key: `task-done-${task.id}`, type: 'task', date: String(task.updatedAt).slice(0, 10), title: task.titulo || 'Tarefa', detail: 'Concluída/atualizada' })
+    if (isDone(task.status) && (task.completedAt || task.updatedAt)) push({ key: `task-done-${task.id}`, type: 'task', date: String(task.completedAt || task.updatedAt).slice(0, 10), title: task.titulo || 'Tarefa', detail: 'Concluída' })
   })
 
   ;(office.processes || []).filter(process => String(process.clientId || '') === id).forEach(process => {
@@ -299,9 +300,9 @@ export function buildClientTimeline(office = {}, clientId = '') {
   })
 
   ;(office.obligations || []).forEach(obligation => {
-    const link = (obligation.clientes || []).find(row => String(row.clienteId || '') === id)
+    const link = (obligation.clientes || []).find(row => String(row.clienteId || '') === id && obligationLinkEntityType(row) === 'client')
     if (!link) return
-    if (link.vencimento) push({ key: `obligation-due-${obligation.id}`, type: 'obligation', date: link.vencimento, title: obligation.nome || 'Obrigação', detail: `Vencimento · ${link.status || 'Pendente'}` })
+    if (link.vencimento || obligation.vencimento) push({ key: `obligation-due-${obligation.id}`, type: 'obligation', date: link.vencimento || obligation.vencimento, title: obligation.nome || 'Obrigação', detail: `Vencimento · ${link.status || 'Pendente'}` })
     if (link.concluidoEm) push({ key: `obligation-done-${obligation.id}`, type: 'obligation', date: String(link.concluidoEm).slice(0, 10), title: obligation.nome || 'Obrigação', detail: 'Obrigação concluída' })
   })
 
@@ -312,7 +313,13 @@ export function buildClientTimeline(office = {}, clientId = '') {
     })
   })
 
-  ;(office.history || []).filter(entry => String(entry.clientId || '') === id || normalize(entry.client) === normalize(clientName((office.clients || []).find(client => String(client.id) === id)))).forEach(entry => {
+  ;(office.history || []).filter(entry => {
+    if (entry.clientId) return String(entry.clientId) === id
+    const name = normalize(entry.client)
+    if (!name) return false
+    const matches = (office.clients || []).filter(client => normalize(clientName(client)) === name)
+    return matches.length === 1 && String(matches[0].id) === id
+  }).forEach(entry => {
     const date = String(entry.completedAt || '').slice(0, 10)
     if (date) push({ key: `history-${entry.id}`, type: entry.type || 'history', date, title: entry.title || 'Conclusão', detail: 'Registrado como concluído' })
   })
