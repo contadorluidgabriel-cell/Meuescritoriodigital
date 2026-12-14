@@ -46,7 +46,7 @@ export function collectCalendarEvents(office) {
       const entityType = link.entityType === 'linkedCompany' || link.entidadeTipo === 'terceirizado' || (!clients.has(id) && linkedCompanies.has(id)) ? 'linkedCompany' : 'client'
       const linkClient = entityType === 'linkedCompany' ? linkedCompanies.get(id) || 'CNPJ terceirizado' : clients.get(id) || 'Cliente'
       events.push({
-        key: `obligation|${obligation.id}|${id}`,
+        key: `obligation|${obligation.id}|${entityType}|${id}`,
         date: due,
         label: `Obrigação · ${obligation.nome || 'Sem nome'} · ${linkClient}`,
         type: 'obligation',
