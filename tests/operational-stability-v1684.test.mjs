@@ -104,3 +104,41 @@ test('completed company disappears from active radar, other companies remain, an
  assert.equal(reopened.link.historicoProducao[0].quantidade,8)
  assert.equal(collectOperationalWork({...office,obligations:reopened.obligations},{day}).length,2)
 })
+
+import {setProcessStepStatus,processActionState} from '../src/lib/processPlanning.js'
+import {processCancellationSummary,reconcileProcessCancellationFinance} from '../src/lib/processCancellation.js'
+import {recordProcessMutation,processDeletionError} from '../src/lib/processHistory.js'
+test('switching external process dependency starts a new waiting interval',()=>{
+ const original={id:'proc',status:'Aguardando cliente',etapaAtual:0,etapas:[{id:'step',nome:'Análise',status:'Aguardando cliente',responsavelTipo:'cliente',aguardandoEm:'Cliente A',aguardandoDesde:'2026-12-01',proximaRevisao:'2026-12-04',followupDias:3}]}
+ const result=setProcessStepStatus(original,'step','Aguardando órgão',{baseDate:'2026-12-14'})
+ assert.equal(result.changed,true)
+ const step=result.process.etapas[0]
+ assert.equal(step.responsavelTipo,'orgao')
+ assert.equal(step.aguardandoEm,'')
+ assert.equal(step.aguardandoDesde,'2026-12-14')
+ assert.equal(step.proximaRevisao,'2026-12-17')
+ assert.equal(processActionState(result.process,{day:'2026-12-14'}).actionDate,'2026-12-17')
+ const same=setProcessStepStatus(result.process,'step','Aguardando órgão',{baseDate:'2026-12-15',waitingTarget:'Órgão B'})
+ assert.equal(same.process.etapas[0].aguardandoDesde,'2026-12-14')
+ assert.equal(same.process.etapas[0].proximaRevisao,'2026-12-17')
+ assert.equal(same.process.etapas[0].aguardandoEm,'Órgão B')
+ assert.equal(original.etapas[0].aguardandoEm,'Cliente A')
+ const after={processes:[result.process]}
+ recordProcessMutation({processes:[original]},after,{},'2026-12-14T12:00:00Z')
+ assert.ok(after.processes[0].historicoMovimentacoes[0].eventos.some(e=>e.tipo==='acompanhamento'))
+})
+test('process cancellation reconciliation refuses ambiguous linked charges and never claims orphan charges',()=>{
+ const process={id:'proc',status:'Cancelado',financeiroValor:300,cancelamentoValorDevido:0,cancelamentoData:'2026-12-14'}
+ const base={id:'same',valor:150,status:'Pendente',origemTipo:'Processo',origemId:'proc'}
+ for(const finance of [[base,{...base}],[{...base,id:''}]]){
+  const result=reconcileProcessCancellationFinance(finance,process)
+  assert.equal(result.changed,false)
+  assert.equal(result.finance,finance)
+  assert.match(result.error,/identificadores/)
+ }
+ const valid=reconcileProcessCancellationFinance([base,{...base,id:'other'}],process)
+ assert.equal(valid.changed,true)
+ assert.ok(valid.finance.every(c=>c.status==='Cancelado'))
+ assert.match(processDeletionError(process,valid.finance),/histórico financeiro/)
+ assert.equal(processCancellationSummary({...process,id:''},[{...base,origemId:''}]).charges.length,0)
+})
