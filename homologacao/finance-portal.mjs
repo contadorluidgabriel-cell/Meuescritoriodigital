@@ -1,3 +1,4 @@
+import {monthlyFeeForCompetence} from '../src/lib/financeEditing.js'
 import {previewFinance} from '../src/lib/portalAdminPreview.js'
 import {PIX,buildFinanceDocumentBytes} from '../src/lib/financePdf.js'
 import {validProcessDate} from '../src/lib/processCancellation.js'
@@ -9,7 +10,7 @@ const eligibleCharge=c=>moneyValid(c.valor)&&(c.pagamentos==null||Array.isArray(
 // Explicitly shared collections must name the office as sole receiver; do not infer from a missing/unknown receiver.
 const officeReceiver=(c,client)=>{
  const shared=!!c.compartilhado||(c.origem==='recorrente'&&client?.perfilAtendimento==='Compartilhado')
- const receiver=c.compartilhadoRecebedor||(shared?client?.compartilhadoRecebedor:'')
+ const receiver=c.compartilhadoRecebedor||(!c.compartilhado&&shared?client?.compartilhadoRecebedor:'')
  return shared?receiver==='Escritorio':!receiver||receiver==='Escritorio'
 }
 export const canPay=c=>!!c && c.status!=='Cancelado' && c.status!=='Quitado' && typeof c.balance==='number' && c.balance>0
@@ -31,7 +32,7 @@ export function financePortalData(account,data,day){
   const sanitized={...item,status:item.status==='Atrasado'&&!item.due?'Pendente':item.status,payments,officeReceiver:office}
   return {...sanitized,invoiceAvailable:office&&(canPay(item)||item.status==='Quitado'),receiptAvailable:canReceipt(sanitized,day),pixAvailable:office&&canPay(item)}
  })
- const monthly=Number(c?.mensalidade)
+ const monthly=monthlyFeeForCompetence(c, date(day).slice(0,7))
  const financeContract=c?.relacionamento==='Recorrente'&&Number.isFinite(monthly)&&monthly>0
   ?{description:'Honorários contábeis',periodicity:'Mensal',value:monthly}:null
  return {finance,...(reviewCount?{financeReviewCount:reviewCount}:{}),financePix:finance.some(r=>r.pixAvailable)?{key:PIX.key,name:PIX.name,bank:PIX.bank}:null,financeContract}
