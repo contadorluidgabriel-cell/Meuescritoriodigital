@@ -205,14 +205,14 @@ export function financeMetrics(finance = [], { competence = '', clientId = '', d
   return (finance || []).reduce((result, charge) => {
     if (competence && String(charge.competencia || '') !== competence) return result
     if (clientId && String(charge.clienteId || '') !== String(clientId)) return result
-    if (isCanceled(charge.status)) return result
     const summary = paymentSummary(charge)
-    result.billed += summary.total
-    result.received += summary.receivedCash
-    result.open += summary.balance
-    if (summary.balance > 0.009 && day && charge.vencimento && String(charge.vencimento) < day) result.overdue += summary.balance
-    if (charge.origem === 'recorrente') result.recurring += summary.total
-    else result.single += summary.total
+    result.received = money(result.received + summary.receivedCash)
+    if (isCanceled(charge.status)) return result
+    result.billed = money(result.billed + summary.total)
+    result.open = money(result.open + summary.balance)
+    if (summary.balance > 0.009 && day && charge.vencimento && String(charge.vencimento) < day) result.overdue = money(result.overdue + summary.balance)
+    if (charge.origem === 'recorrente') result.recurring = money(result.recurring + summary.total)
+    else result.single = money(result.single + summary.total)
     return result
   }, { billed: 0, received: 0, open: 0, overdue: 0, recurring: 0, single: 0 })
 }
