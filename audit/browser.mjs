@@ -1114,6 +1114,26 @@ await check('V16.8.7 production bundle loads sign-in without downloading deferre
  }finally{await context.close();await new Promise(resolve=>server.close(resolve))}
 })
 
+await check('V16.8.0 settings owner downloads current MED JSON, collaborator denied',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'settings-owner',exact:true}).click()
+  await page.getByRole('button',{name:'Dados e backup',exact:true}).click()
+  const downloadPromise=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Baixar cópia dos dados (JSON)',exact:true}).click()
+  const download=await downloadPromise
+  assert(/^MED-recuperacao-local-\d{4}-\d{2}-\d{2}\.json$/.test(download.suggestedFilename()),'invalid backup filename')
+  const file=JSON.parse(readFileSync(await download.path(),'utf8'))
+  assert(file.workspaceId==='audit-workspace'&&file.office.clients.length===1&&file.office.tasks.length===1&&file.office.finance.length===2,'missing snapshot records')
+  assert(Object.keys(file).sort().join(',')==='createdAt,office,workspaceId','unexpected backup envelope')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'settings overflow')
+  await page.getByRole('button',{name:'settings-collaborator',exact:true}).click()
+  await page.getByRole('button',{name:'Dados e backup',exact:true}).click()
+  assert(await page.getByRole('button',{name:'Baixar cópia dos dados (JSON)',exact:true}).count()===0,'collaborator sees owner export')
+ }finally{await page.close()}
+})
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1
