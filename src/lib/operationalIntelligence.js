@@ -134,18 +134,20 @@ export function collectOperationalWork(office = {}, { day = today(), includeDone
 
   ;(office.obligations || []).forEach(obligation => {
     ;(obligation.clientes || []).forEach(link => {
+      const entityType = obligationLinkEntityType(link, clients, linkedCompanies)
       const done = obligationDone(link)
       if (!includeDone && done) return
       const due = String(link.vencimento || obligation.vencimento || '')
       const days = due ? daysBetween(day, due) : null
       const score = dueScore(days)
       items.push({
-        key: `obligation:${obligation.id}:${link.clienteId}`,
+        key: `obligation:${obligation.id}:${entityType}:${link.clienteId}`,
         type: 'obligation',
         kindLabel: 'Obrigação',
         id: String(obligation.id || ''),
         clientId: String(link.clienteId || ''),
-        client: entityDisplayName(obligationLinkEntityType(link, clients, linkedCompanies) === 'linkedCompany' ? linkedCompanies.get(String(link.clienteId)) : clients.get(String(link.clienteId)), 'Empresa'),
+        entityType,
+        client: entityDisplayName(entityType === 'linkedCompany' ? linkedCompanies.get(String(link.clienteId)) : clients.get(String(link.clienteId)), 'Empresa'),
         title: obligation.nome || 'Obrigação',
         subtitle: obligation.categoria || link.status || 'Obrigação',
         due,
