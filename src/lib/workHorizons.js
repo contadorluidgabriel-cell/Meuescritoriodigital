@@ -89,7 +89,9 @@ export function buildWorkHorizon(office = {}, { day, horizon = 'today' } = {}) {
     const due = officialDue(item)
     return due && due < day
   })
+  const overdueKeys = new Set(overdue.map(item => item.key))
   const inPeriod = all.filter(item => {
+    if (overdueKeys.has(item.key)) return false
     if (config.id === 'today' && staysVisibleTodayWhileOpen(item)) {
       const due = officialDue(item)
       return !due || due >= day
