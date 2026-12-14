@@ -176,3 +176,29 @@ test('MED receipt of partial payment does not claim full settlement; Portal bloc
  assert.match(receipt,/TOTAL RECEBIDO/)
  assert.equal(financePortalDocument({client_id:'a',permissions:{finance:true}},{client,payload:{med_financeiro:[charge]}},{id:'p',type:'receipt'},'2026-12-13'),null)
 })
+
+import {cashMovements,buildRecurringEntries} from '../src/lib/financeComplete.js'
+import {officeCustomerCash} from '../src/lib/partnerAccounting.js'
+test('each party receives: successive small payments preserve total office share in cash',()=>{
+ const charge={id:'cents',clienteId:'a',valor:.03,compartilhado:true,compartilhadoRecebedor:'CadaUm',compartilhadoMinhaParte:.01,parceiroIds:['p'],compartilhadoPartesParceiros:[{parceiroId:'p',valor:.02}],status:'Recebido',pagamentos:[1,2,3].map(i=>({id:'p'+i,data:'2026-12-0'+i,valorRecebido:.01}))}
+ const rows=cashMovements({finance:[charge]})
+ assert.equal(rows.reduce((s,row)=>s+cents(row.valor),0),1)
+ assert.equal(rows.length,1)
+ assert.equal(rows[0].sourcePaymentId,'p2')
+ const whole=officeCustomerCash(charge,{}, {valorRecebido:.03})
+ assert.equal(whole,.01)
+})
+test('stable recurring identities converge on two independent devices and alternate honorarium source',()=>{
+ const client={id:'a',status:'Ativo',relacionamento:'Recorrente',mensalidade:100}
+ const competence='2027-01'
+ const fromA=buildMissingRecurringCharges({clients:[client],competence})[0]
+ const fromB=buildMissingRecurringCharges({clients:[client],competence})[0]
+ assert.equal(fromA.id,fromB.id)
+ const office={financeRecurrences:[{id:'r1',tipo:'receita',clienteId:'a',categoriaId:'rec-honorarios',valor:100},{id:'r2',tipo:'despesa',valor:50}]}
+ const first=buildRecurringEntries(office,competence),second=buildRecurringEntries(office,competence)
+ assert.equal(first.receivables[0].id,fromA.id)
+ assert.deepEqual(first,second)
+ assert.notEqual(first.payables[0].id,fromA.id)
+ assert.equal(buildRecurringEntries({...office,finance:[fromA],financePayables:first.payables},competence).receivables.length,0)
+ assert.equal(buildMissingRecurringCharges({clients:[client],finance:first.receivables,competence}).length,0)
+})
