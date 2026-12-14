@@ -44,6 +44,8 @@ jobs:
           assert.deepEqual(read(process.env.RUNNER_TEMP + '/med-portal-candidate/public/release.json'), {version, application: 'portal-cliente', sourceCommit})
           console.log('RELEASE_IDENTITY_OK', version, sourceCommit)
           JS
+      - name: Medir tamanho dos artefatos compilados
+        run: node audit/asset-budget.mjs "$RUNNER_TEMP/med-portal-candidate/public"
       - name: Verificar geração e renderização de documentos financeiros
         run: |
           if ! command -v pdftoppm >/dev/null || ! command -v pdftotext >/dev/null || ! command -v pdfinfo >/dev/null; then
