@@ -1,3 +1,4 @@
+import { deepEqual } from './deepEqual.js'
 import { today } from './storage.js'
 import { obligationLinkEntityType } from './entityUtils.js'
 import { updateObligationLinkQuantity, validPeople, recordedPeople } from './obligationQuantity.js'
@@ -37,4 +38,19 @@ export function completeObligationLink(obligations = [], obligationId = '', clie
 
   if (!changed) return { changed: false, obligations, error: 'Este CNPJ já foi concluído ou não está mais pendente.' }
   return { changed: true, obligations: next, link: completedLink }
+}
+
+/** Merge only edited links. Never overwrite changes to a different company or a stale edited link. */
+export function mergeObligationDetails(original = [], edited = [], latest = [], keyOf = row => obligationLinkEntityType(row)+'|'+String(row.clienteId)) {
+  const index = rows => new Map(rows.map(row => [keyOf(row), row]))
+  const base = index(original), proposed = index(edited), current = index(latest)
+  const conflict = {ok:false, rows:latest}
+  if (base.size !== original.length || proposed.size !== edited.length || current.size !== latest.length || base.size !== proposed.size || [...base.keys()].some(key => !proposed.has(key))) return conflict
+  const changes = new Map()
+  for (const [key, row] of proposed) {
+    if (deepEqual(base.get(key), row)) continue
+    if (!current.has(key) || !deepEqual(base.get(key), current.get(key))) return conflict
+    changes.set(key,row)
+  }
+  return {ok:true, rows:latest.map(row => changes.get(keyOf(row)) || row)}
 }
