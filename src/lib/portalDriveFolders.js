@@ -34,7 +34,7 @@ export function saveDriveFolders(office,clientId,values){
  const client=matches[0],result=validateDriveFolders(client,values)
  if(result.error)return false
  const others=new Set(office.clients.filter(c=>c!==client).flatMap(folderIds))
- if(Object.values(result.folders).some(url=>others.has(driveFolderId(url))))return false
+ if(others.has(driveFolderId(client.drive))||Object.values(result.folders).some(url=>others.has(driveFolderId(url))))return false
  client.portalDriveFolders=result.folders
  return true
 }
