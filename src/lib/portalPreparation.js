@@ -55,7 +55,7 @@ export function directObligationChoices(obligations,clientId){
    const total=Number(l.quantidadePessoas),recorded=l.quantidadeConcluida
    if(!validPeople(l.quantidadePessoas)||total<=0||recorded!=null&&(!validPeople(recorded)||Number(recorded)>total))status=''
    else if(recordedPeople(l)>=total)status='concluida'
-   else if(status!=='aguardando cliente')status=recordedPeople(l)>0?'em andamento':'pendente'
+   else if(status!=='aguardando cliente'&&(recorded!=null||['pendente','em andamento','concluido','concluida','entregue','recebido'].includes(status)))status=recordedPeople(l)>0?'em andamento':'pendente'
   }
   const done=['concluido','concluida','entregue','recebido'].includes(status)
   const department=publicDepartment(o.categoria)
