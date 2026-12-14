@@ -1,3 +1,4 @@
+import {applyLazyModulesV1687} from './scripts/patch-lazy-modules-v1687.mjs'
 import {applyPlatformAdminV154} from './scripts/patch-platform-admin-v154.mjs'
 import {applyClientCommunicationV1664} from './scripts/patch-client-communication-v1664.mjs'
 import {applyTenantSecurityV153} from './scripts/patch-tenant-security-v153.mjs'
@@ -171,6 +172,7 @@ applyClientCenterV1471(root)
 applyTenantSecurityV153(root)
 applyPlatformAdminV154(root)
 applyClientCommunicationV1664(root)
+applyLazyModulesV1687(root)
 
 const legacyFile = fileURLToPath(new URL('./legacy-v10-7.html', import.meta.url))
 function legacyCompatibilityFile() {
