@@ -13,6 +13,10 @@ function measure(label,paths,limit){
  assert.ok(paths.length>0,label+' sem arquivos')
  assert.ok(total<=limit,label+' excedeu orçamento gzip: '+total+' > '+limit)
 }
+// Vite lists the entry and its static dependencies as module scripts / preloads.
+const entryHtml=readFileSync('dist/index.html','utf8')
+const initialJs=[...new Set([...entryHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g)].map(m=>'dist'+m[1]))]
+measure('MED JavaScript inicial',initialJs,250000)
 const med=files('dist/assets')
 measure('MED JavaScript total',med.filter(p=>p.endsWith('.js')),400000)
 measure('MED CSS total',med.filter(p=>p.endsWith('.css')),75000)
