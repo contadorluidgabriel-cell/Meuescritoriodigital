@@ -18,7 +18,7 @@ export function applyLazyModulesV1687(root){
  source=source.replace(anchor,declarations.join('\n')+'\n'+anchor)
  const open='<main className="react-workspace">',close='    </main>'
  if(source.split(open).length!==2||source.split(close).length!==2)throw Error('Workspace suspense anchor missing or ambiguous')
- source=source.replace(open,open+'\n      <ModuleRecovery key={"workspace-"+view} label="Módulo" code="MED-MODULE" onBack={()=>navigate("meu-dia")}><Suspense fallback={<div className="module-loading" role="status"><span>ED</span><b>Carregando módulo…</b></div>}>')
+ source=source.replace(open,open+'\n      {view === \'meu-dia\' ? <RecoveryReminder key={access?.workspace?.id||"none"} access={access} session={session} downloadSyncBackup={downloadSyncBackup}/> : null}\n      <ModuleRecovery key={"workspace-"+view} label="Módulo" code="MED-MODULE" onBack={()=>navigate("meu-dia")}><Suspense fallback={<div className="module-loading" role="status"><span>ED</span><b>Carregando módulo…</b></div>}>')
  source=source.replace(close,'      </Suspense></ModuleRecovery>\n'+close)
- writeFileSync(path,'// MED_LAZY_MODULES_V1687\n'+source)
+ writeFileSync(path,"// MED_LAZY_MODULES_V1687\nimport RecoveryReminder from './components/RecoveryReminder.jsx'\n"+source)
 }
