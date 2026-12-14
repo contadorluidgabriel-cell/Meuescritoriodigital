@@ -1,6 +1,6 @@
 import { today } from './storage.js'
 import { obligationLinkEntityType } from './entityUtils.js'
-import { updateObligationLinkQuantity } from './obligationQuantity.js'
+import { updateObligationLinkQuantity, validPeople, recordedPeople } from './obligationQuantity.js'
 
 const normalized = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 const settled = status => normalized(status) === 'concluida' || normalized(status) === 'nao se aplica'
@@ -10,14 +10,16 @@ export function completeObligationLink(obligations = [], obligationId = '', clie
   const targetClientId = String(clientId || '')
   if (!targetObligationId || !targetClientId) return { changed: false, obligations, error: 'CNPJ pendente não identificado.' }
 
-  const target = (obligations || []).find(o => String(o.id) === targetObligationId)
+  const matches = (obligations || []).filter(o => String(o.id) === targetObligationId)
+  if (matches.length !== 1) return {changed:false,obligations,error:'Obrigação não identificada ou ambígua.'}
+  const target = matches[0]
   const candidates=(target?.clientes||[]).filter(l=>String(l.clienteId)===targetClientId&&(!entityType||obligationLinkEntityType(l)===entityType))
   if(candidates.length!==1)return {changed:false,obligations,error:'Vínculo não identificado ou ambíguo.'}
   if(target?.quantitativo){
     const link=candidates[0]
-    if(!link||settled(link.status)||Number(link.quantidadePessoas)<=0)return {changed:false,obligations,error:'Obrigação quantitativa indisponível.'}
+    if(!link||settled(link.status)||!validPeople(link.quantidadePessoas)||Number(link.quantidadePessoas)<=0)return {changed:false,obligations,error:'Obrigação quantitativa indisponível.'}
     // Não inventar produção: o usuário deve lançar a quantidade executada antes de concluir.
-    if(Number(link.quantidadeConcluida)<Number(link.quantidadePessoas))return {changed:false,obligations,error:'Informe a produção restante antes de concluir a obrigação.'}
+    if(!validPeople(link.quantidadeConcluida)||recordedPeople(link)<Number(link.quantidadePessoas))return {changed:false,obligations,error:'Informe a produção restante antes de concluir a obrigação.'}
     return updateObligationLinkQuantity(obligations,obligationId,clientId,link.quantidadePessoas,completedAt,entityType)
   }
   let changed = false
