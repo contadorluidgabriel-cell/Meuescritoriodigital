@@ -54,3 +54,53 @@ test('custom obligation target remains separate from required pace; unfinished l
  assert.equal(completion.changed,false)
  assert.deepEqual(completion.obligations,obligations)
 })
+
+import {mergeObligationDetails} from '../src/lib/obligationExecution.js'
+import {updateObligationLinkQuantity} from '../src/lib/obligationQuantity.js'
+import {collectCalendarEvents} from '../src/lib/calendarEvents.js'
+import {collectOperationalWork} from '../src/lib/operationalIntelligence.js'
+test('quantitative completion never invents production from missing or invalid counts',()=>{
+ for(const quantidadeConcluida of [undefined,null,'',NaN,'invalid',-1,9.5,9]){
+  const obligations=[{id:'o',quantitativo:true,clientes:[{clienteId:'c',status:'Pendente',quantidadePessoas:10,quantidadeConcluida}]}]
+  const result=completeObligationLink(obligations,'o','c','2026-12-13')
+  assert.equal(result.changed,false)
+  assert.equal(result.obligations,obligations)
+ }
+ const duplicate=[{id:'o',clientes:[{clienteId:'c',status:'Pendente'}]},{id:'o',clientes:[{clienteId:'d',status:'Pendente'}]}]
+ assert.equal(completeObligationLink(duplicate,'o','c').changed,false)
+})
+test('details save merges independent company changes but rejects conflict on same company',()=>{
+ const a={clienteId:'a',entityType:'client',status:'Pendente',quantidadeConcluida:0}
+ const b={clienteId:'b',entityType:'client',status:'Pendente',quantidadeConcluida:0}
+ const base=[a,b]
+ const edited=[{...a,quantidadeConcluida:10},b]
+ const latest=[a,{...b,quantidadeConcluida:20}]
+ assert.deepEqual(mergeObligationDetails(base,edited,latest),{ok:true,rows:[edited[0],latest[1]]})
+ const conflict=[{...a,quantidadeConcluida:5},b]
+ assert.deepEqual(mergeObligationDetails(base,edited,conflict),{ok:false,rows:conflict})
+ assert.equal(mergeObligationDetails(base,edited,[b]).ok,false)
+ assert.deepEqual(mergeObligationDetails(base,edited,[...latest,{clienteId:'new'}]).rows,[edited[0],latest[1],{clienteId:'new'}])
+})
+test('completed company disappears from active radar, other companies remain, and reduction reopens only target',()=>{
+ const day='2026-12-13'
+ const direct={clienteId:'c',entityType:'client',status:'Pendente',quantidadePessoas:10,quantidadeConcluida:0}
+ const linked={...direct,entityType:'linkedCompany'}
+ const office={clients:[{id:'c',razao:'Direto'}],linkedCompanies:[{id:'c',razao:'Terceirizado'}],obligations:[{id:'o',nome:'REINF',vencimento:day,quantitativo:true,clientes:[direct,linked]}]}
+ const events=collectCalendarEvents(office)
+ assert.equal(new Set(events.map(e=>e.key)).size,2)
+ const work=collectOperationalWork(office,{day})
+ assert.equal(new Set(work.map(e=>e.key)).size,2)
+ assert.equal(completeObligationLink(office.obligations,'o','c',day).changed,false)
+ const done=updateObligationLinkQuantity(office.obligations,'o','c',10,day,'client')
+ assert.equal(done.changed,true)
+ const after={...office,obligations:done.obligations}
+ const active=collectOperationalWork(after,{day})
+ assert.equal(active.length,1)
+ assert.equal(active[0].client,'Terceirizado')
+ assert.equal(collectCalendarEvents(after).filter(e=>e.done).length,1)
+ const reopened=updateObligationLinkQuantity(after.obligations,'o','c',8,day,'client')
+ assert.equal(reopened.link.status,'Em andamento')
+ assert.equal(reopened.link.concluidoEm,'')
+ assert.equal(reopened.link.historicoProducao[0].quantidade,8)
+ assert.equal(collectOperationalWork({...office,obligations:reopened.obligations},{day}).length,2)
+})
