@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {ClientContactActions,useClientCommunication} from './ClientCommunication.jsx'
 import {communicationClient} from '../lib/clientCommunication.js'
-import { addTaskProgress, completeTask, taskExecutionState, toggleSubtask } from '../lib/taskExecution.js'
+import { applyQuickTaskAction, taskExecutionState } from '../lib/taskExecution.js'
 import { Icon } from './ui/SaasUI.jsx'
 import './task-quick-execution.css'
 
@@ -12,31 +12,30 @@ export default function TaskQuickExecution({ task, tasks = [], clients = [], upd
   const communication=useClientCommunication(),client=communicationClient(clients,task?.clientId,task)
   const state = useMemo(() => taskExecutionState(task), [task])
 
-  function commit(result, message) {
-    if (!result?.changed) {
+  function commit(action, message) {
+    let result
+    const accepted = update(draft => { result = applyQuickTaskAction(draft, task.id, action) })
+    if (accepted === false || !result?.changed) {
       onNotice?.(result?.error || 'Não foi possível atualizar a tarefa.')
-      return false
+      return null
     }
-    update(draft => { draft.tasks = result.tasks })
     if (message) onNotice?.(message)
-    return true
+    return result
   }
 
   function finish(notify=false) {
-    const result = completeTask(tasks, task.id, { clients })
-    if (!commit(result, `${taskTitle(task)} concluída.`)) return
+    const result = commit({ type: 'complete' }, `${taskTitle(task)} concluída.`)
+    if (!result) return
     onCompleted?.(result.transaction, taskTitle(task))
     if(notify&&client&&communication?.allowed)communication.open(client,{kind:'task',id:String(task.id)})
   }
 
   function changeSubtask(index) {
-    const result = toggleSubtask(tasks, task.id, index)
-    if (!commit(result, 'Etapa atualizada.')) return
+    commit({ type: 'subtask', index, subtaskId: state.subtasks[index]?.id }, 'Etapa atualizada.')
   }
 
   function addProgress(amount) {
-    const result = addTaskProgress(tasks, task.id, amount)
-    if (!commit(result, result.changed ? 'Progresso atualizado.' : '')) return
+    commit({ type: 'progress', amount }, 'Progresso atualizado.')
   }
 
   const pendingSubtasks = Math.max(0, state.subtaskTotal - state.subtaskDone)
