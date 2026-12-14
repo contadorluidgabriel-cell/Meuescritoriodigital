@@ -697,6 +697,11 @@ function renderNotifications(panel){
  panel.append(wrap)
 }
 let pushReconciliation=null
+const keyBytes=value=>Uint8Array.from(atob((value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+function pushKeyMatches(sub,publicKey){
+ const currentKey=sub?.options?.applicationServerKey
+ return !currentKey||String(new Uint8Array(currentKey))===String(keyBytes(publicKey))
+}
 function pushDeviceCard(){
  const card=node('section',null,{className:'portal-settings-card'})
  card.append(node('h3','Notificações no celular'),node('p','Receba alertas de novos comunicados neste dispositivo. O aviso não contém dados da empresa. A assinatura deve ser renovada após 90 dias.',{className:'portal-muted'}))
@@ -707,7 +712,7 @@ function pushDeviceCard(){
   card.append(status,node('p','Notificações indisponíveis neste navegador. No iPhone, instale o Portal pela tela inicial antes de tentar.',{className:'portal-muted'}));return card
  }
  const registration=()=>navigator.serviceWorker.getRegistration(location.href)
- const keyBytes=value=>Uint8Array.from(atob((value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+
  const generation=sessionGeneration
  let busy=false
  const run=async mode=>{
@@ -730,11 +735,10 @@ function pushDeviceCard(){
    }
    const config=await api('push-config',{endpoint:sub?.endpoint||''})
    if(!config.available)throw Error('O escritório ainda não habilitou notificações push para este acesso.')
-   if(mode==='check'){status.textContent=config.enabled?'Notificações ativas neste dispositivo.':'Notificações ainda não ativadas.';return}
    if(generation!==sessionGeneration||!account||loggingOut)return
+   if(mode==='check'){status.textContent=sub&&config.enabled&&pushKeyMatches(sub,config.publicKey)?'Notificações ativas neste dispositivo.':'Notificações ainda não ativadas.';return}
    const desiredKey=keyBytes(config.publicKey)
-   const currentKey=sub?.options?.applicationServerKey
-   if(sub&&(!config.enabled||(currentKey&&String(new Uint8Array(currentKey))!==String(desiredKey)))){
+   if(sub&&(!config.enabled||!pushKeyMatches(sub,config.publicKey))){
     try{await api('push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
     sub=null
    }
@@ -772,7 +776,7 @@ async function reconcilePushDevice(data,generation){
   try{result=await api('push-config',{endpoint:sub.endpoint},controller.signal)}
   finally{clearTimeout(timeout)}
   if(generation!==sessionGeneration||!account||loggingOut)return
-  if(result.available!==true||result.enabled!==true)await sub.unsubscribe()
+  if(result.available!==true||result.enabled!==true||!pushKeyMatches(sub,result.publicKey))await sub.unsubscribe()
  }catch{/* A transient network failure must not silently revoke a valid opt-in. */}
 }
 function renderAccount(panel){
@@ -917,9 +921,15 @@ logout.addEventListener('click',async()=>{
   loggingOut=true;invalidateOverview();account=null
   root.replaceChildren(node('p','Encerrando sessão…'));logout.disabled=true
   const pushDevice=await logoutPushDevice()
-  try {await api('logout',{endpoint:pushDevice?.endpoint||''});say();signIn();root.focus()}
-  catch(error) {signIn();say('Não foi possível confirmar a saída no servidor. '+error.message)}
-  finally{if(pushDevice)await pushDevice.unsubscribe().catch(()=>{});logout.disabled=false}
+  let logoutError=''
+  try {await api('logout',{endpoint:pushDevice?.endpoint||''})}
+  catch(error) {logoutError='Não foi possível confirmar a saída no servidor. '+error.message}
+  finally {
+    // Do not expose the login form until local device cleanup completes.
+    if(pushDevice)await pushDevice.unsubscribe().catch(()=>{})
+    logout.disabled=false
+    signIn();say(logoutError);root.focus()
+  }
 })
 // A restored page or returning to the app must revalidate before exposing private data.
 function resumeSession(){
