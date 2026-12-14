@@ -1,0 +1,45 @@
+name: Portal V16.8.0 - Pacote fixado
+on:
+  push:
+    branches: [med-v16-8-0-release-package]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a1a1fa6512c4fb0836aacd754649eb7a6cc408ec
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Restaurar dependencias fixadas
+        run: |
+          test "$(git rev-parse HEAD)" = "a1a1fa6512c4fb0836aacd754649eb7a6cc408ec"
+          node scripts/restore-lockfile.mjs
+          npx -y pnpm@11.19.0 install --frozen-lockfile
+          npm ci --prefix homologacao
+      - name: Empacotar somente fonte aprovada
+        run: |
+          node homologacao/release/build.mjs "$RUNNER_TEMP/med-portal-release"
+          python3 - <<'PY'
+          import os, pathlib, json, hashlib, base64
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'med-portal-release'
+          meta=json.loads((root/'public/release.json').read_text())
+          assert meta=={'version':'16.8.0','application':'portal-cliente','sourceCommit':'a1a1fa6512c4fb0836aacd754649eb7a6cc408ec'},meta
+          allowed={'public/index.html','public/homologacao.css','public/homologacao.js','public/presentation.mjs','public/sw.js','public/portal/auth-preview.css','public/portal/icon-192.png','public/portal/icon-512.png','public/portal/sw.js','public/manifest.webmanifest','public/release.json','package.json','vercel.json','api/portal/[route].mjs'}
+          files={p.relative_to(root).as_posix():p for p in root.rglob('*') if p.is_file()}
+          assert set(files)==allowed,sorted(files)
+          for name,p in sorted(files.items()):
+              data=p.read_bytes()
+              assert 0<len(data)<2000000
+              encoded=base64.b64encode(data).decode()
+              chunks=[encoded[i:i+3072] for i in range(0,len(encoded),3072)]
+              print('PORTAL_FILE',name,len(data),len(chunks),hashlib.sha256(data).hexdigest())
+              for i,chunk in enumerate(chunks): print('PORTAL_PACKAGE',name,i,chunk)
+          print('PORTAL_RELEASE_OK',meta['sourceCommit'],len(files))
+          PY
