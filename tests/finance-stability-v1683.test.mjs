@@ -143,3 +143,36 @@ test('monthly fee generation deduplicates a repeated client within a batch and p
  assert.deepEqual(first.map(r=>r.vencimento),['2027-02-10','2027-02-28'])
  assert.equal(buildMissingRecurringCharges({clients:[client],finance:first,competence:'2027-02'}).length,0)
 })
+
+import {chargeDeletionError} from '../src/lib/financePro.js'
+import {buildFinanceDocumentBytes} from '../src/lib/financePdf.js'
+import {financePortalDocument} from '../homologacao/finance-portal.mjs'
+import {processDeletionError} from '../src/lib/processHistory.js'
+test('process charge and partner settlement history cannot be silently deleted',()=>{
+ const process={id:'proc',status:'Novo'}
+ const linked={id:'charge',valor:300,status:'Pendente',origemTipo:'Processo',origemId:'proc'}
+ assert.match(processDeletionError(process,[linked]),/histórico financeiro/)
+ assert.match(chargeDeletionError(linked),/vinculada a processo/)
+ assert.match(chargeDeletionError({status:'Cancelado'}),/histórico/)
+ assert.match(chargeDeletionError({valor:300,status:'Recebido'}),/histórico/)
+ assert.match(chargeDeletionError({status:'Pendente',compartilhadoAcertos:[{id:'settlement',voidedAt:'2026-12-13'}]}),/histórico/)
+ assert.equal(chargeDeletionError({id:'manual',valor:300,status:'Pendente'}),'')
+})
+test('canceled charges cannot produce payable invoices, including through Portal',()=>{
+ const charge={id:'c',clienteId:'a',valor:300,status:'Cancelado',competencia:'2026-12',vencimento:'2026-12-10',pagamentos:[{id:'p1',data:'2026-12-02',valorRecebido:100}]}
+ const client={razao:'Empresa fixture'}
+ assert.throws(()=>buildFinanceDocumentBytes({type:'invoice',charge,client}),/cancelada/)
+ const data={client,payload:{med_financeiro:[charge]}}
+ assert.equal(financePortalDocument({client_id:'a',permissions:{finance:true}},data,{id:'c',type:'invoice'},'2026-12-13'),null)
+ const receipt=Buffer.from(buildFinanceDocumentBytes({type:'receipt',charge,client})).toString('latin1')
+ assert.match(receipt,/\(Cancelado\)/)
+ assert.match(receipt,/TOTAL RECEBIDO/)
+})
+test('MED receipt of partial payment does not claim full settlement; Portal blocks settlement receipt',()=>{
+ const charge={id:'p',clienteId:'a',valor:300,status:'Parcial',competencia:'2026-12',vencimento:'2026-12-10',pagamentos:[{id:'p1',data:'2026-12-02',valorRecebido:100}]}
+ const client={razao:'Empresa fixture'}
+ const receipt=Buffer.from(buildFinanceDocumentBytes({type:'receipt',charge,client})).toString('latin1')
+ assert.match(receipt,/\(Parcial\)/)
+ assert.match(receipt,/TOTAL RECEBIDO/)
+ assert.equal(financePortalDocument({client_id:'a',permissions:{finance:true}},{client,payload:{med_financeiro:[charge]}},{id:'p',type:'receipt'},'2026-12-13'),null)
+})
