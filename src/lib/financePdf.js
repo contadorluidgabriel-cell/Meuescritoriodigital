@@ -225,7 +225,7 @@ function clientAndSummary({ client, charge, summary, receipt }) {
   const address = clientAddress(client)
   const contact = client?.email || client?.telefone || client?.phone || ''
   const settled = summary.balance <= 0.009
-  const status = receipt || settled ? 'Recebido' : (charge.status || 'Pendente')
+  const status = String(charge.status || '').toLowerCase() === 'cancelado' ? 'Cancelado' : settled ? 'Recebido' : receipt ? 'Parcial' : (charge.status || 'Pendente')
   const style = statusStyle(status)
   const statusWidth = Math.min(112, Math.max(70, textWidth(status, 8.4, true) + 28))
 
@@ -381,6 +381,7 @@ function footerBlock({ office }) {
 
 export function buildFinanceDocumentBytes({ type = 'invoice', charge = {}, client = {}, office = {} } = {}) {
   const receipt = type === 'receipt'
+  if (!receipt && String(charge.status || '').toLowerCase() === 'cancelado') throw new Error('Não é possível emitir fatura de cobrança cancelada.')
   const summary = paymentSummary(charge)
   const issuedAt = receipt
     ? (charge.reciboEmitidoEm || summary.lastPaymentDate || charge.recebidoEm || new Date().toISOString().slice(0, 10))
