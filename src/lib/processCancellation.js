@@ -21,7 +21,7 @@ export function processCancellationSummary(process = {}, finance = []) {
   const contracted = money(process.financeiroValor)
   const due = processIsCancelled(process) ? money(process.cancelamentoValorDevido) : contracted
   const charges = (finance || []).filter(charge =>
-    String(charge.origemTipo || '').toLowerCase() === 'processo'
+    Boolean(process.id) && String(charge.origemTipo || '').toLowerCase() === 'processo'
     && String(charge.origemId || '') === String(process.id || '')
   )
   const paid = money(charges.reduce((sum, charge) => sum + paymentSummary(charge).receivedCash, 0))
@@ -70,6 +70,8 @@ export function reconcileProcessCancellationFinance(finance = [], process = {}, 
   if (!processIsCancelled(process) || !process?.id) return { finance, changed: false }
   const linked = (finance || []).filter(charge => linkedProcessCharge(charge, process))
   if (!linked.length) return { finance, changed: false }
+  const linkedIds = linked.map(charge => String(charge.id || ''))
+  if (linkedIds.some(id => !id) || new Set(linkedIds).size !== linkedIds.length) return { finance, changed: false, error: 'Cobranças vinculadas com identificadores ausentes ou duplicados. Confira o financeiro antes de conciliar.' }
 
   if(process.cancelamentoValorDevido!==''&&process.cancelamentoValorDevido!=null&&!validProcessMoney(process.cancelamentoValorDevido))return {finance,changed:false,error:'Valor devido inválido.'}
   const due = money(process.cancelamentoValorDevido)
