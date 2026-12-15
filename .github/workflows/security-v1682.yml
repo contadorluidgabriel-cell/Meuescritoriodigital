@@ -1,7 +1,7 @@
 name: MED e Portal - Segurança V16.8.2
 on:
   push:
-    branches: [estabilizacao/v16-8]
+    branches: [estabilizacao/v16-8, med-v16-8-1-comunicacao]
   workflow_dispatch:
 permissions:
   contents: read
