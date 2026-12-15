@@ -70,9 +70,8 @@ export default function TaskQuickExecution({ task, tasks = [], clients = [], upd
     <div className="task-quick-actions">
       {!state.done ? <button type="button" className="task-quick-complete" onClick={()=>finish()} disabled={!state.canComplete} title={state.blocker || 'Concluir tarefa'}><Icon name="check" size={15} />Concluir</button> : <span className="task-quick-done"><Icon name="check" size={15} />Concluída</span>}
       <button type="button" className="task-quick-open" onClick={() => onOpen?.(task)}>Abrir</button>
+      <ClientContactActions client={client} record={task} kind="task" completed={state.done} compact onComplete={!state.done&&state.canComplete&&client&&communication?.allowed?()=>finish(true):undefined}/>
     </div>
-    <ClientContactActions client={client} record={task} kind="task" completed={state.done} compact/>
-    {!state.done&&state.canComplete&&client&&communication?.allowed?<button type="button" onClick={()=>finish(true)}>Concluir e preparar aviso</button>:null}
     {!state.done && completionHint ? <small className="task-quick-hint">Para concluir: {completionHint}.</small> : null}
   </div>
 }
