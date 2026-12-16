@@ -1,7 +1,7 @@
 name: MED e Portal - Homologacao autenticada V16.8.0
 on:
   push:
-    branches: [estabilizacao/v16-8, med-v16-8-1-comunicacao]
+    branches: [estabilizacao/v16-8, med-v16-8-1-comunicacao, med-v16-8-2-modelos]
   workflow_dispatch:
 permissions:
   contents: read
