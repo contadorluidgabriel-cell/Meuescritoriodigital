@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import { canManageRoutineModels } from '../lib/moduleViews.js'
+import { isOpenTemplateTask, syncTemplateTasks } from '../lib/taskTemplateSync.js'
+import { deepEqual } from '../lib/deepEqual.js'
 import { uid } from '../lib/storage.js'
 import { PROCESS_DEPENDENCIES } from '../lib/processPlanning.js'
 import './models-react.css'
@@ -50,6 +52,11 @@ function RoutineModels({ office, update, sync, canTasks, canProcesses }) {
   const [department, setDepartment] = useState('')
   const [query, setQuery] = useState('')
   const [taskEditing, setTaskEditing] = useState(null)
+  const [originalTaskModel, setOriginalTaskModel] = useState(null)
+  const [updateLinked, setUpdateLinked] = useState(true)
+  const linkedCount = useMemo(() => originalTaskModel
+    ? (office.tasks || []).filter(task => isOpenTemplateTask(task, originalTaskModel.id)).length
+    : 0, [office.tasks, originalTaskModel])
   const [processEditing, setProcessEditing] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -79,6 +86,8 @@ function RoutineModels({ office, update, sync, canTasks, canProcesses }) {
 
   function openTask(model = null) {
     setError('')
+    setOriginalTaskModel(model)
+    setUpdateLinked(true)
     setTaskEditing(model ? {
       ...taskEmpty,
       ...structuredClone(model),
@@ -105,14 +114,28 @@ function RoutineModels({ office, update, sync, canTasks, canProcesses }) {
       competenciaAvancoAutomatico: Boolean(taskEditing.usaCompetencia && taskEditing.recorrencia === 'monthly' && taskEditing.competenciaAvancoAutomatico !== false),
       subtarefas: String(taskEditing.subtarefas || '').split(/\r?\n/).map(item => item.trim()).filter(Boolean),
     }
-    update(draft => {
+    let updated = 0
+    let saved = false
+    const accepted = update(draft => {
       const current = draft.taskTemplates || []
-      draft.taskTemplates = current.some(item => String(item.id) === String(model.id))
-        ? current.map(item => String(item.id) === String(model.id) ? model : item)
-        : [...current, model]
+      const matches = current.filter(item => String(item.id) === String(model.id))
+      if (originalTaskModel) {
+        if (matches.length !== 1 || !deepEqual(matches[0], originalTaskModel)) return
+        if (updateLinked) updated = syncTemplateTasks(draft.tasks || [], matches[0], model)
+        draft.taskTemplates = current.map(item => item === matches[0] ? model : item)
+      } else {
+        if (matches.length) return
+        draft.taskTemplates = [...current, model]
+      }
+      saved = true
     })
+    if (!saved || accepted === false) {
+      setError('Não foi possível salvar. Confira a sincronização e reabra o modelo.')
+      return
+    }
     setTaskEditing(null)
-    setNotice('Modelo de tarefa salvo.')
+    setOriginalTaskModel(null)
+    setNotice(updated === 1 ? 'Modelo salvo. Uma tarefa atualizada.' : updated > 1 ? `Modelo salvo. ${updated} tarefas atualizadas.` : 'Modelo de tarefa salvo.')
   }
 
   function removeTask(model) {
@@ -232,6 +255,15 @@ function RoutineModels({ office, update, sync, canTasks, canProcesses }) {
       <Field label="Competência" full><div className="models-choice-list stacked"><label><input type="checkbox" checked={Boolean(taskEditing.usaCompetencia)} onChange={event => setTaskEditing(current => ({ ...current, usaCompetencia: event.target.checked, competenciaAvancoAutomatico: event.target.checked && current.recorrencia === 'monthly' ? current.competenciaAvancoAutomatico !== false : false }))} /> Tarefas deste modelo usam competência</label>{taskEditing.usaCompetencia && taskEditing.recorrencia === 'monthly' ? <label><input type="checkbox" checked={taskEditing.competenciaAvancoAutomatico !== false} onChange={event => setTaskEditing(current => ({ ...current, competenciaAvancoAutomatico: event.target.checked }))} /> Avançar competência com a recorrência mensal</label> : null}</div></Field>
       <Field label="Descrição" full><textarea value={taskEditing.descricao} onChange={event => setTaskEditing(current => ({ ...current, descricao: event.target.value }))} /></Field>
       <Field label="Subtarefas" full hint="Uma por linha."><textarea value={taskEditing.subtarefas} onChange={event => setTaskEditing(current => ({ ...current, subtarefas: event.target.value }))} placeholder={'Solicitar documentos\nConferir dados\nTransmitir'} /></Field>
+      {originalTaskModel && <div className="models-field full">
+        <div className="models-choice-list stacked">
+          <label><input type="checkbox" checked={updateLinked} onChange={event => setUpdateLinked(event.target.checked)} />
+            Atualizar tarefas abertas vinculadas ({linkedCount})
+          </label>
+          <small>Atualiza título, descrição, área, prioridade e subtarefas. Preserva ajustes individuais, etapas concluídas, prazos, competência e recorrência. Inclui as tarefas em andamento.</small>
+          {!linkedCount && <small>Para vincular uma tarefa antiga, edite a tarefa e selecione este modelo.</small>}
+        </div>
+      </div>}
       {error ? <p className="models-error">{error}</p> : null}<footer className="models-form-actions"><button type="button" onClick={() => setTaskEditing(null)}>Cancelar</button><button className="primary">Salvar modelo</button></footer>
     </form></Modal> : null}
 

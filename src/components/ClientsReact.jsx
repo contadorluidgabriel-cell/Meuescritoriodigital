@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createTaskFromClientTemplate } from '../lib/clientServices.js'
 import { today, uid } from '../lib/storage.js'
 
 const emptyClient = {
@@ -32,7 +33,6 @@ const formatDocument = (value, type = '') => {
 const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const formatDate = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR') : '—'
 const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'
-const addDays = (date, amount) => { const next = new Date(`${date || today()}T00:00:00`); next.setDate(next.getDate() + Number(amount || 0)); return today(next) }
 
 function Field({ label, full = false, children }) { return <label className={`client-field ${full ? 'full' : ''}`}><span>{label}</span>{children}</label> }
 function Modal({ title, subtitle, onClose, children, wide = false }) { return <div className="client-modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><div className={`client-modal-card ${wide ? 'wide' : ''}`}><header><div><h2>{title}</h2><p>{subtitle}</p></div><button type="button" onClick={onClose} aria-label="Fechar">×</button></header>{children}</div></div> }
@@ -81,7 +81,7 @@ export default function ClientsReact({ office, update, sync, onOpenTasks, onOpen
     update(draft => {
       draft.clients = isNew ? [...draft.clients, client] : draft.clients.map(item => item.id === client.id ? client : item)
       if (isNew && selectedTemplates.size) {
-        const createdTasks = (draft.taskTemplates || []).filter(model => selectedTemplates.has(model.id) && (!model.departamento || client.departamentos.includes(model.departamento)) && (!(model.regimes || []).length || model.regimes.includes(client.tributacao))).map(model => ({ id: uid('tar'), titulo: model.titulo, descricao: model.descricao || '', clientId: client.id, departamento: model.departamento || '', responsavel: '', prazo: addDays(client.dataEntrada, model.diasPrazo), prioridade: model.prioridade || 'Normal', status: 'Pendente', recorrencia: model.recorrencia || '', subtarefas: (model.subtarefas || []).map(title => ({ id: uid('sub'), titulo: title.titulo || title.nome || String(title), concluida: false })), updatedAt: new Date().toISOString() }))
+        const createdTasks = (draft.taskTemplates || []).filter(model => selectedTemplates.has(model.id) && (!model.departamento || client.departamentos.includes(model.departamento)) && (!(model.regimes || []).length || model.regimes.includes(client.tributacao))).map(model => createTaskFromClientTemplate(model, client))
         draft.tasks = [...draft.tasks, ...createdTasks]
       }
     })

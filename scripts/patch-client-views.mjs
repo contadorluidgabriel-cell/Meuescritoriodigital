@@ -14,8 +14,8 @@ export function applyClientViewsPatch(root) {
   if (!source.includes(marker)) {
     source = replaceRequired(
       source,
-      "const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'\nconst addDays =",
-      "const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'\nconst clientViewOf = client => {\n  if (client?.status === 'Inativo') return 'inactive'\n  if (documentType(client?.documento, client?.tipo) === 'PF') return 'person'\n  if (client?.relacionamento === 'Avulso') return 'oneoff'\n  return 'recurring'\n}\nconst clientViewOptions = [\n  ['recurring', 'Recorrentes'],\n  ['oneoff', 'Avulsos'],\n  ['person', 'Pessoa Física'],\n  ['inactive', 'Inativos'],\n]\nconst addDays =",
+      "const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'",
+      "const clientName = client => client?.razao || client?.nome || client?.fantasia || 'Cliente'\nconst clientViewOf = client => {\n  if (client?.status === 'Inativo') return 'inactive'\n  if (documentType(client?.documento, client?.tipo) === 'PF') return 'person'\n  if (client?.relacionamento === 'Avulso') return 'oneoff'\n  return 'recurring'\n}\nconst clientViewOptions = [\n  ['recurring', 'Recorrentes'],\n  ['oneoff', 'Avulsos'],\n  ['person', 'Pessoa Física'],\n  ['inactive', 'Inativos'],\n]",
       'view classifier',
     )
     source = replaceRequired(

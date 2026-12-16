@@ -56,6 +56,36 @@ function patchTasks(root) {
   if (!reactImport) throw new Error(`Module views patch failed (task react import) in ${path}`)
   source = source.replace(reactImport[0], reactImport[0] + "import { TASK_VIEW_OPTIONS, taskViewOf, canManageRoutineModels } from '../lib/moduleViews.js'\n")
 
+  // The task editor is restored from a compressed payload on every clean build.
+  source = "import { applyTemplateContent } from '../lib/taskTemplateSync.js'\n" + source
+  source = replaceRequired(source, "...structuredClone(task), templateId: '',",
+    "...structuredClone(task), templateId: String(task.templateId ?? ''),", 'restore template link', path)
+  source = replaceRequired(source, "id: editing.id || uid('tar'), titulo: editing.titulo.trim(),",
+    "id: editing.id || uid('tar'), templateId: editing.templateId, titulo: editing.titulo.trim(),", 'save template link', path)
+  source = replaceRequired(source, "const copy = { ...structuredClone(task), id: uid('tar'),",
+    "const copy = { ...structuredClone(task), templateId: '', id: uid('tar'),", 'detach manual duplicate', path)
+  source = replaceRequired(source, 'const model = (office.taskTemplates || []).find(item => item.id === id)',
+    `const model = (office.taskTemplates || []).find(item => String(item.id) === id)
+    if (editing.id) { setField('templateId', model ? id : ''); return }`, 'link existing task', path)
+  source = replaceRequired(source, '  function applyTemplate(id) {',
+    `  const linkedTemplate = editing?.templateId && (office.taskTemplates || []).find(item => String(item.id) === editing.templateId)
+  function applyTemplate(id) {`, 'linked template', path)
+  source = replaceRequired(source,
+    '<Field label="Usar modelo de tarefa" full hint="Os campos preenchidos pelo modelo podem ser alterados antes de salvar.">',
+    `<Field label="Usar modelo de tarefa" full hint={editing.id ? 'Vincular mantém os campos atuais. Para copiar o conteúdo do modelo agora, use o botão abaixo.' : 'Os campos preenchidos pelo modelo podem ser alterados antes de salvar.'}>`,
+    'link instructions', path)
+  source = replaceRequired(source, '<option value="">Começar sem modelo</option>',
+    `<option value="">{editing.id ? 'Sem vínculo' : 'Começar sem modelo'}</option>
+        {editing.templateId && !linkedTemplate && <option value={editing.templateId}>Modelo indisponível</option>}`,
+    'detach template', path)
+  source = replaceRequired(source, '<Field label="Título *" full><input value={editing.titulo}',
+    `{editing.id && linkedTemplate && !isDone(editing.status) && <div className="task-field full">
+        <button type="button" onClick={() => setEditing(current => applyTemplateContent(current, linkedTemplate))}>Aplicar conteúdo do modelo</button>
+        <small>Substitui título, descrição, área e prioridade e inclui as subtarefas ausentes. Confira antes de salvar.</small>
+      </div>}
+      <Field label="Título *" full><input value={editing.titulo}`,
+    'apply content explicitly', path)
+
   source = replaceRegexRequired(
     source,
     /export default function ([^(]+)\(\{([^}]*)\}\) \{/,

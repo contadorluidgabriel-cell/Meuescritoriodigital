@@ -72,10 +72,11 @@ function CommunicationFixture(){
 function ModelsNavigationFixture({owner}){
  const access={workspace:{id:'119182a3-b58f-4088-ae9e-27e4fa1b1022',owner_user_id:'audit-owner'},membership:{role:owner?'admin':'collaborator',user_id:owner?'audit-owner':'audit-collaborator',status:'active',permissions:{tasks:true}}}
  const [view,setView]=useState('meu-dia')
- const [office,setOffice]=useState({settings:{office:'Escritório sintético'}})
+ const [office,setOffice]=useState(()=>({...structuredClone(defaults),settings:{office:'Escritório sintético'}}))
+ const officeRef=useRef(office)
  const allowed=allowedViewsForAccess(access)
  const navigate=id=>setView(allowed.has(id)?id:'meu-dia')
- const update=fn=>{setOffice(old=>{const next=structuredClone(old);fn(next);return next})}
+ const update=fn=>{const next=structuredClone(officeRef.current);fn(next);officeRef.current=next;setOffice(next)}
  const props={office,access,update,onNavigate:navigate,sync:'Teste',session:{user:{id:access.membership.user_id,email:'fixture@example.invalid'}}}
  return <>
   <AppSidebar currentView={view} identity={{office:'Escritório sintético',system:'MED',user:'Auditoria'}} access={access} sync="Teste" onNavigate={navigate} onSignOut={()=>{}} onToggle={()=>{}}/>
