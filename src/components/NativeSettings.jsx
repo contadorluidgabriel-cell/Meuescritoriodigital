@@ -1,3 +1,4 @@
+import {isPortalOwner} from '../lib/portalScope.js'
 import RecoveryReminder from './RecoveryReminder.jsx'
 import {useState} from 'react'
 import {normalizeDepartments} from '../lib/departments.js'
@@ -15,7 +16,7 @@ export default function NativeSettings({office,update,session,access,sync,refres
  {tab==='general'&&<><h2>Identidade do escritório</h2><p>Conta: {session?.user?.email||'Não informada'}</p><p>Escritório autorizado: {access?.workspace?.name||'Não informado'}</p>{owner?<form onSubmit={save}>{Object.entries(labels).map(([k,label])=><label key={k}>{label}<input value={draft[k]} required={k==='office'} maxLength={k==='initials'?4:120} onChange={e=>setDraft(v=>({...v,[k]:e.target.value}))}/></label>)}<button type="submit">Salvar preferências</button></form>:<p>Somente o proprietário pode editar a identidade do escritório.</p>}</>}
  {tab==='departments'&&<><h2>Departamentos</h2><p>Áreas disponíveis para classificação dos trabalhos.</p><div className="med-settings-depts">{normalizeDepartments(office?.departments).map(d=><span key={d.name}>{d.name}</span>)}</div></>}
  {tab==='data'&&<><h2>Dados e backup</h2><p>Sincronização: {sync||'Não informada'}.</p><div className="med-settings-actions"><button type="button" disabled={busy} onClick={()=>run(refreshWorkspace,'Dados atualizados. Confira a sincronização.')}>Atualizar da nuvem</button></div>{owner?<><h3>Cópia dos dados do MED</h3><p>Baixe um arquivo JSON com os dados operacionais carregados neste escritório, incluindo alterações locais ainda não sincronizadas. Guarde-o em local privado.</p><RecoveryReminder access={access} session={session} downloadSyncBackup={downloadSyncBackup} always/><p>Esta cópia não é um backup integral do Supabase. Não inclui o banco do CRM, as contas de autenticação do Portal nem os arquivos do Google Drive. Não há restauração automática por esta tela.</p><SettingsTxtExports office={office||{}}/></>:<p>Somente o proprietário do escritório pode baixar a cópia dos dados.</p>}</>}
- {tab==='models'&&<><h2>Modelos</h2><p>Os modelos de tarefas e processos são gerenciados no módulo Modelos.</p><button onClick={()=>onNavigate('modelos')}>Abrir Modelos</button></>}
+ {tab==='models'&&<><h2>Modelos</h2><p>Gerencie os modelos de mensagens do escritório. Os modelos das rotinas permanecem nos respectivos módulos.</p>{isPortalOwner(access)?<button type="button" onClick={()=>onNavigate('modelos-mensagens')}>Abrir modelos de mensagens</button>:<p>Disponível para o proprietário do escritório.</p>}</>}
  {tab==='integrations'&&<><h2>Integrações</h2><p>As configurações de notificações estão na central de notificações. As sincronizações externas antigas não são executadas nesta tela.</p></>}
  {notice&&<p role="status">{notice}</p>}
  </section></div>
