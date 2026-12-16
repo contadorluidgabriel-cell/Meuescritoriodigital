@@ -4,7 +4,7 @@ import {MESSAGE_VARIABLES,MESSAGE_ACTIONS,messageModelState,editMessageSettings,
 import './message-models.css'
 const blank=()=>({id:'custom-'+crypto.randomUUID(),name:'',title:'',message:'',action:'',department:'Geral'})
 const example={cliente:'Cliente Exemplo',empresa:'Empresa Exemplo',tarefa:'Apuração mensal',competencia:'11/2026',vencimento:'20/12/2026',portal:PORTAL_URL}
-export default function MessageModels({office,access,update}){
+export default function MessageModels({office,access,update,expanded=false}){
  const [draft,setDraft]=useState(null),[notice,setNotice]=useState(''),[deleting,setDeleting]=useState('')
  if(!isPortalOwner(access))return null
  const state=messageModelState(office?.settings)
@@ -16,7 +16,7 @@ export default function MessageModels({office,access,update}){
  }
  const field=(key,value)=>setDraft(d=>({...d,[key]:value}))
  return <section className="med-message-models" aria-label="Modelos de mensagens">
- <details><summary><strong>Modelos de mensagens</strong><span>{state.custom.length} personalizados</span></summary>
+ <details open={expanded?true:undefined}><summary><strong>Modelos de mensagens</strong><span>{state.custom.length} personalizados</span></summary>
  <p>Personalize mensagens para o Portal e WhatsApp. Os modelos originais permanecem disponíveis.</p>
  <button type="button" className="primary" onClick={()=>{setDraft(blank());setDeleting('');setNotice('')}}>+ Novo modelo</button>
  {draft&&<form onSubmit={e=>{e.preventDefault();if(apply({type:'save',model:draft}))setDraft(null)}}><h3>Editar modelo</h3>
