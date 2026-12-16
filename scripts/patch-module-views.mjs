@@ -56,6 +56,23 @@ function patchTasks(root) {
   if (!reactImport) throw new Error(`Module views patch failed (task react import) in ${path}`)
   source = source.replace(reactImport[0], reactImport[0] + "import { TASK_VIEW_OPTIONS, taskViewOf, canManageRoutineModels } from '../lib/moduleViews.js'\n")
 
+  // Keep the restored table's values and event handlers. Reuse its column names in narrow cards.
+  const labels = ['Cliente', 'Departamento', 'Responsável', 'Prazo', 'Prioridade', 'Status']
+  const headers = labels.map(label => `<span>${label}</span>`).join('')
+  source = replaceRequired(source, `<span>Tarefa</span>${headers}<span />`,
+    `<span>Tarefa</span>${headers}<span className="task-actions-heading">Ações</span><span className="task-select-all">Selecionar visíveis</span>`,
+    'task headers', path)
+  source = replaceRegexRequired(source,
+    /<span>\{client \? clientName\(client\)[^\n]*?(?=<div className="task-row-actions">)/,
+    cells => {
+      let index = 0
+      const details = cells.replace(/<span(?: className=\{[^}]+\})?>/g,
+        tag => `${tag}<small className="task-label">${labels[index++]}</small>`)
+      if (index !== labels.length) throw new Error(`Unexpected task columns in ${path}`)
+      return `<div className="task-details">${details}</div>`
+    },
+    'task card labels', path)
+
   // The task editor is restored from a compressed payload on every clean build.
   source = "import { applyTemplateContent } from '../lib/taskTemplateSync.js'\n" + source
   source = replaceRequired(source, "...structuredClone(task), templateId: '',",

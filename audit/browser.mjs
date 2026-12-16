@@ -1291,6 +1291,64 @@ await check('V16.8.0 settings owner downloads current MED JSON, collaborator den
  }finally{await page.close()}
 })
 
+await check('V16.8.4 task columns, narrow cards and client actions',async()=>{
+ const page=await browser.newPage({viewport:{width:1600,height:900}})
+ const errors=[]
+ page.on('pageerror',error=>errors.push(error.message))
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html?task-list')
+  const table=page.locator('.task-table')
+  const rows=table.locator('.task-row:not(.task-head)')
+  const contact=rows.first().getByLabel('Comunicar cliente')
+  await contact.waitFor({timeout:5000})
+  assert(await rows.count()===2 && await rows.last().locator('summary').count()===0,'expected tasks with and without client actions')
+  assert(await rows.first().locator('.due-overdue').isVisible() && (await rows.first().innerText()).includes('contabilidade.trabalhista@example.invalid'),'expected long assignee and overdue date')
+  const verify=async width=>{
+   const failure=await table.evaluate(table=>{
+    const head=table.querySelector('.task-head')
+    const cards=head.querySelector('.task-select-all').offsetWidth>0
+    if(table.clientWidth<500 && !cards)return 'expected labeled cards on mobile'
+    if(table.clientWidth>1150 && (cards || !head.querySelector('.task-actions-heading').offsetWidth))return 'expected all headers on desktop'
+    const headers=[...head.querySelectorAll('span')]
+    for(const el of table.querySelectorAll('.task-row, .task-title, .task-details > span, .task-row-actions, .task-badge, .subtask-list, button, summary')){
+     if(el.scrollWidth>el.clientWidth+1)return 'overflow in '+el.outerHTML.slice(0,100)
+    }
+    if(table.scrollWidth>table.clientWidth+1)return 'table requires horizontal scrolling'
+    for(const row of table.querySelectorAll('.task-row:not(.task-head)')){
+     const cells=[row.querySelector('.task-title'),...row.querySelectorAll('.task-details > span'),row.querySelector('.task-row-actions')]
+     if(cells.length!==8 || cells.some(cell=>!cell.offsetWidth))return 'missing field'
+     for(const [i,cell] of cells.entries()){
+      const rect=cell.getBoundingClientRect()
+      if(!cards && headers[i].offsetWidth && Math.abs(rect.left-headers[i].getBoundingClientRect().left)>1)return 'misaligned '+headers[i].textContent
+      if(cards && i>0 && i<7 && !cell.querySelector('.task-label').offsetWidth)return 'missing label'
+      for(const other of cells.slice(i+1)){
+       const b=other.getBoundingClientRect()
+       if(rect.left<b.right && rect.right>b.left && rect.top<b.bottom && rect.bottom>b.top)return 'overlapping '+headers[i].textContent
+      }
+     }
+    }
+   })
+   assert(!failure,width+'px '+failure)
+  }
+  for(const width of [1600,1440,1280,1068,768,390,320]){
+   await page.setViewportSize({width,height:900})
+   await verify(width)
+   await contact.click()
+   await rows.first().getByRole('button',{name:'Mensagem rápida'}).waitFor({timeout:3000})
+   await verify(width)
+   await contact.click()
+  }
+  await table.getByLabel('Selecionar tarefas visíveis').check()
+  const bulk=page.locator('.task-bulk')
+  assert(await bulk.evaluate(el=>el.scrollWidth<=el.clientWidth),'bulk actions overflow on mobile')
+  await bulk.getByRole('button',{name:'Limpar seleção'}).click()
+  await page.getByRole('tab',{name:/Concluídas/}).click()
+  await rows.getByRole('button',{name:'Reabrir'}).waitFor()
+  await verify(320)
+  assert(!errors.length,errors.join(' / '))
+ }finally{await page.close()}
+})
+
 await p.close();await browser.close()
 console.log('VISUAL SUMMARY '+JSON.stringify({total:results.length,pass:results.length-failures.length,fail:failures.length,failures}))
 if(failures.length)process.exitCode=1

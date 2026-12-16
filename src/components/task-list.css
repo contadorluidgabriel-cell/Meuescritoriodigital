@@ -1,0 +1,203 @@
+/* Base the layout on the space left after the sidebar and card padding. */
+.task-page .task-table {
+  container: task-list / inline-size;
+}
+
+.task-page .task-row {
+  min-width: 0;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px 8px;
+  padding: 16px 12px;
+  font-size: 13px;
+}
+
+.task-page .task-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-page .task-row > :last-child {
+  position: static;
+  box-shadow: none;
+}
+
+.task-page .task-head {
+  padding-block: 10px;
+  font-size: 10px;
+}
+
+.task-page .task-head > span {
+  display: none;
+}
+
+.task-page .task-head .task-select-all {
+  display: block;
+}
+
+.task-page .task-title b {
+  font-size: 14px;
+}
+
+.task-page .task-details {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+
+.task-page .task-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #53647c;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.task-page .task-badge {
+  font-size: 11px;
+  border-radius: 10px;
+}
+
+.task-page .task-row-actions {
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-page .task-row-actions > button {
+  min-height: 40px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+
+.task-page .task-row-actions summary {
+  width: 40px;
+  height: 40px;
+}
+
+.task-page .task-row-actions .compact:has(details[open]) {
+  flex-basis: 100%;
+}
+
+.task-page .task-bulk {
+  flex-wrap: wrap;
+}
+
+.task-page .task-filters {
+  align-items: end;
+}
+
+.task-page .task-filters > input {
+  flex: 1 1 260px;
+  max-width: none;
+  min-width: 0;
+}
+
+@container task-list (width < 350px) {
+  .task-page .task-row-actions {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .task-page .task-row-actions > * {
+    grid-column: span 3;
+  }
+
+  .task-page .task-row-actions .compact ~ button {
+    grid-column: span 2;
+  }
+
+  .task-page .task-row-actions .compact:has(details[open]) {
+    grid-column: 1 / -1;
+  }
+
+  .task-page .task-row-actions :is(details, summary) {
+    width: 100%;
+  }
+}
+
+@container task-list (min-width: 480px) {
+  .task-page .task-details {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .task-page .task-row-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* Every row uses the same tracks, even when only some clients have contact actions. */
+@container task-list (min-width: 850px) {
+  .task-page .task-row {
+    --columns: 24px minmax(0, 1.35fr) minmax(0, 1fr) 96px minmax(0, 1.25fr) 80px 70px 104px;
+    grid-template-columns: var(--columns);
+    font-size: 12px;
+    gap: 8px;
+  }
+
+  .task-page .task-head {
+    font-size: 9px;
+  }
+
+  .task-page .task-head > span {
+    display: block;
+  }
+
+  .task-page .task-details {
+    display: contents;
+  }
+
+  .task-page .task-head .task-select-all,
+  .task-page .task-head > .task-actions-heading,
+  .task-page .task-label {
+    display: none;
+  }
+
+  .task-page .task-row-actions {
+    grid-column: 3 / -1;
+    gap: 5px;
+  }
+
+  .task-page .task-title {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .task-page .task-title b {
+    font-size: 12.5px;
+  }
+
+  .task-page .task-row-actions > button {
+    min-height: 34px;
+    padding-inline: 8px;
+    font-size: 10px;
+  }
+
+  .task-page .task-row-actions summary {
+    width: 34px;
+    height: 34px;
+  }
+
+  .task-page .task-badge {
+    font-size: 10px;
+  }
+}
+
+@container task-list (min-width: 1140px) {
+  .task-page .task-row {
+    grid-template-columns: var(--columns) 276px;
+  }
+
+  .task-page .task-title {
+    grid-row: auto;
+  }
+
+  .task-page .task-head > .task-actions-heading {
+    display: block;
+  }
+
+  .task-page .task-row-actions {
+    grid-column: auto;
+    justify-content: flex-start;
+  }
+}
