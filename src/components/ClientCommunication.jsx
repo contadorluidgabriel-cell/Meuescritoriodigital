@@ -28,7 +28,7 @@ export function ClientContactActions({client,record,kind,completed=false,compact
  const context=record?.id&&kind?{kind,id:String(record.id)}:null
  const closeMenu=()=>{if(menu.current)menu.current.open=false}
  const actions=<>
- {ctx&&(contact.whatsapp||ctx.allowed)&&<button type="button" onClick={()=>{closeMenu();ctx.open(safe,source,context)}}>{source&&ctx.allowed?'Notificar cliente':'Mensagem rápida'}</button>
+ {ctx&&(contact.whatsapp||ctx.allowed)&&<button type="button" onClick={()=>{closeMenu();ctx.open(safe,source,context)}}>{source&&ctx.allowed?'Notificar cliente':'Mensagem rápida'}</button>}
  {onComplete&&ctx?.allowed&&<button type="button" onClick={()=>{closeMenu();onComplete()}}>Concluir e preparar aviso</button>}
  {contact.whatsapp&&<a href={contact.whatsapp} target="_blank" rel="noopener noreferrer">Falar com o cliente</a>}
  {contact.drive&&<a href={contact.drive} target="_blank" rel="noopener noreferrer">Abrir pasta</a>}
