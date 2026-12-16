@@ -28,14 +28,9 @@ function patchApp(root) {
     path,
   )
 
-  source = source.replace(
-    /<TasksReact office=\{office\} update=\{update\} sync=\{sync\} session=\{session\}(?![^>]*access=)/,
-    '<TasksReact office={office} update={update} sync={sync} session={session} access={access} onNavigate={navigate}',
-  )
-  source = source.replace(
-    /<ProcessesReact office=\{office\} update=\{update\} sync=\{sync\}(?![^>]*onNavigate=)/,
-    '<ProcessesReact office={office} update={update} sync={sync} onNavigate={navigate}',
-  )
+  // Follow-up patches insert props before office, so match the component itself.
+  source = replaceRequired(source, '<TasksReact ', '<TasksReact access={access} ', 'task access', path)
+  source = replaceRequired(source, '<ProcessesReact ', '<ProcessesReact access={access} onNavigate={navigate} ', 'process navigation', path)
 
   const financeRoute = "{view === 'honorarios' ? <Suspense"
   if (!source.includes("{view === 'modelos' ? <ModelsReact")) {
@@ -52,38 +47,6 @@ function patchApp(root) {
   writeFileSync(path, source)
 }
 
-function patchChrome(root) {
-  const path = root + 'src/components/AppChrome.jsx'
-  let source = readFileSync(path, 'utf8')
-  if (source.includes("models: item('modelos', 'Modelos'")) return
-
-  source = replaceRegexRequired(
-    source,
-    /(\s+obligations:\s*item\('obrigacoes',\s*'Obrigações',\s*'obligations'\),)/,
-    "$1\n  models: item('modelos', 'Modelos', 'settings'),",
-    'models navigation item',
-    path,
-  )
-  source = source.replace("processos: 'Processos',", "processos: 'Processos', modelos: 'Modelos',")
-
-  source = source.replace(
-    "if (allowed('obligations')) operation.push(common.obligations)",
-    "if (allowed('obligations')) operation.push(common.obligations)\n    if (allowed('tasks') || allowed('processes')) operation.push(common.models)",
-  )
-
-  source = source.replace(
-    /items:\s*\[item\('dashboard', 'Painel do Escritório', 'dashboard'\), item\('honorarios', 'Financeiro', 'finance'\), item\('equipe', 'Usuários', 'clients'\)\]/,
-    "items: [item('dashboard', 'Painel do Escritório', 'dashboard'), item('honorarios', 'Financeiro', 'finance'), item('equipe', 'Usuários', 'clients'), common.models]",
-  )
-
-  source = source.replace(
-    "id === 'processos' ? 'Fluxos e protocolos' : id === 'obrigacoes'",
-    "id === 'processos' ? 'Fluxos e protocolos' : id === 'modelos' ? 'Modelos de tarefas e processos' : id === 'obrigacoes'",
-  )
-
-  writeFileSync(path, source)
-}
-
 function patchTasks(root) {
   const path = root + 'src/components/TasksReactBase.jsx'
   let source = readFileSync(path, 'utf8')
@@ -91,7 +54,7 @@ function patchTasks(root) {
 
   const reactImport = source.match(/import\s+\{[^}]+\}\s+from ['"]react['"]\n/)
   if (!reactImport) throw new Error(`Module views patch failed (task react import) in ${path}`)
-  source = source.replace(reactImport[0], reactImport[0] + "import { TASK_VIEW_OPTIONS, taskViewOf } from '../lib/moduleViews.js'\n")
+  source = source.replace(reactImport[0], reactImport[0] + "import { TASK_VIEW_OPTIONS, taskViewOf, canManageRoutineModels } from '../lib/moduleViews.js'\n")
 
   source = replaceRegexRequired(
     source,
@@ -125,7 +88,7 @@ function patchTasks(root) {
   )
   source = source.replace(
     /<button onClick=\{\(\) => (?:setView|setTab)\('models'\)\}>Modelos<\/button>/,
-    "<button type=\"button\" onClick={() => onNavigate?.('modelos')}>Modelos</button>",
+    "{canManageRoutineModels(access, 'tasks') && <button type=\"button\" onClick={() => onNavigate?.('modelos')}>Modelos</button>}",
   )
 
   source = replaceRegexRequired(
@@ -153,13 +116,14 @@ function patchProcesses(root) {
 
   const reactImport = source.match(/import\s+\{[^}]+\}\s+from ['"]react['"]\n/)
   if (!reactImport) throw new Error(`Module views patch failed (process react import) in ${path}`)
-  source = source.replace(reactImport[0], reactImport[0] + "import { PROCESS_VIEW_OPTIONS, processViewOf } from '../lib/moduleViews.js'\n")
+  source = source.replace(reactImport[0], reactImport[0] + "import { PROCESS_VIEW_OPTIONS, processViewOf, canManageRoutineModels } from '../lib/moduleViews.js'\n")
 
   source = replaceRegexRequired(
     source,
     /export default function ([^(]+)\(\{([^}]*)\}\) \{/,
     (match, name, props) => {
       let next = props
+      if (!/\baccess\b/.test(next)) next += ', access'
       if (!/\bonNavigate\b/.test(next)) next += ', onNavigate'
       return `export default function ${name}({${next}}) {\n  const [processView, setProcessView] = useState('active')\n  const MED_PROCESS_OPERATIONAL_VIEWS_V1 = true`
     },
@@ -182,7 +146,7 @@ function patchProcesses(root) {
 
   source = source.replace(
     '<span className="sync-indicator">{sync}</span><button type="button" className="primary" onClick={() => setEditing({})}>+ Novo processo</button>',
-    '<span className="sync-indicator">{sync}</span><button type="button" onClick={() => onNavigate?.(\'modelos\')}>Modelos</button><button type="button" className="primary" onClick={() => setEditing({})}>+ Novo processo</button>',
+    '<span className="sync-indicator">{sync}</span>{canManageRoutineModels(access, \'processes\') && <button type="button" onClick={() => onNavigate?.(\'modelos\')}>Modelos</button>}<button type="button" className="primary" onClick={() => setEditing({})}>+ Novo processo</button>',
   )
 
   source = replaceRegexRequired(
@@ -290,7 +254,6 @@ function patchPartners(root) {
 
 export function applyModuleViewsPatch(root) {
   patchApp(root)
-  patchChrome(root)
   patchTasks(root)
   patchProcesses(root)
   patchObligations(root)

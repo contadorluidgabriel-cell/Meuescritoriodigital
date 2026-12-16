@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { obligationViewOf, partnerViewOf, processViewOf, taskViewOf } from '../src/lib/moduleViews.js'
+import { canManageRoutineModels, obligationViewOf, partnerViewOf, processViewOf, taskViewOf } from '../src/lib/moduleViews.js'
 
 test('processos são classificados sem duplicar a base', () => {
   assert.equal(processViewOf({ status: 'Concluído', etapas: [] }), 'completed')
@@ -35,4 +35,27 @@ test('parceiros ativos e inativos continuam na mesma coleção', () => {
   assert.equal(partnerViewOf({ status: 'Ativo' }), 'active')
   assert.equal(partnerViewOf({ status: 'Inativo' }), 'inactive')
   assert.equal(partnerViewOf({}), 'active')
+})
+
+test('modelos de rotinas exigem vínculo administrativo ativo e a permissão da rotina', () => {
+  const workspace = { id: 'office', owner_user_id: 'owner' }
+  const membership = { user_id: 'owner', role: 'admin', status: 'active' }
+  const can = (changes, key) => canManageRoutineModels({ workspace, membership: { ...membership, ...changes } }, key)
+  for (const key of ['tasks', 'processes']) {
+    assert.equal(can({}, key), true)
+    assert.equal(can({ permissions: { [key]: false } }, key), false)
+    assert.equal(can({ status: 'inactive' }, key), false)
+    assert.equal(can({ user_id: 'other' }, key), false)
+    assert.equal(canManageRoutineModels(undefined, key), false)
+    assert.equal(canManageRoutineModels({ membership }, key), false)
+    for (const role of ['collaborator', 'partner', 'pending']) {
+      for (const access_v2 of [false, true]) {
+        assert.equal(can({ user_id: 'other', role, permissions: { access_v2, tasks: true, processes: true } }, key), false)
+      }
+    }
+  }
+  const scoped = { user_id: 'other', permissions: { access_v2: true, processes: true } }
+  assert.equal(can(scoped, 'processes'), true)
+  assert.equal(can(scoped, 'tasks'), false)
+  assert.equal(can(scoped, 'modelos-mensagens'), false)
 })

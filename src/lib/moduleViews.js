@@ -7,6 +7,16 @@ const normalize = value => String(value || '')
   .replace(/[\u0300-\u036f]/g, '')
   .trim()
 
+export function canManageRoutineModels(access, key) {
+  const { workspace, membership } = access || {}
+  if (!workspace?.id || !workspace.owner_user_id || !membership?.user_id ||
+      membership.status !== 'active' || membership.role !== 'admin') return false
+  if (key !== 'tasks' && key !== 'processes') return false
+  const permissions = membership.permissions || {}
+  if (permissions.access_v2 === true) return permissions[key] === true
+  return membership.user_id === workspace.owner_user_id && permissions[key] !== false
+}
+
 export const PROCESS_VIEW_OPTIONS = [
   ['active', 'Em andamento'],
   ['waiting', 'Aguardando terceiros/cliente'],

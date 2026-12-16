@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { canManageRoutineModels } from '../lib/moduleViews.js'
 import { uid } from '../lib/storage.js'
 import { PROCESS_DEPENDENCIES } from '../lib/processPlanning.js'
 import './models-react.css'
@@ -22,13 +23,6 @@ const departmentName = item => typeof item === 'string' ? item : item?.name
 const normalize = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 const stepText = step => step?.nome || ''
 
-function allowed(access, key) {
-  const membership = access?.membership || {}
-  if (membership.role === 'partner' || membership.role === 'pending') return false
-  const permissions = membership.permissions || {}
-  return permissions.access_v2 === true ? permissions[key] === true : permissions[key] !== false
-}
-
 function Modal({ title, subtitle, onClose, children, wide = false }) {
   return <div className="models-modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <div className={`models-modal-card ${wide ? 'wide' : ''}`}>
@@ -43,8 +37,14 @@ function Field({ label, full = false, hint, children }) {
 }
 
 export default function ModelsReact({ office, update, sync, access }) {
-  const canTasks = allowed(access, 'tasks')
-  const canProcesses = allowed(access, 'processes')
+  const canTasks = canManageRoutineModels(access, 'tasks')
+  const canProcesses = canManageRoutineModels(access, 'processes')
+  if (!canTasks && !canProcesses) return null
+  return <RoutineModels key={JSON.stringify([access.workspace.id, access.membership.user_id, canTasks, canProcesses])}
+    office={office} update={update} sync={sync} canTasks={canTasks} canProcesses={canProcesses} />
+}
+
+function RoutineModels({ office, update, sync, canTasks, canProcesses }) {
   const defaultTab = canTasks ? 'tasks' : 'processes'
   const [tab, setTab] = useState(defaultTab)
   const [department, setDepartment] = useState('')
@@ -201,8 +201,6 @@ export default function ModelsReact({ office, update, sync, access }) {
     update(draft => { draft.processModels = (draft.processModels || []).filter(item => String(item.id) !== String(model.id)) })
     setNotice('Modelo de processo excluído.')
   }
-
-  if (!canTasks && !canProcesses) return <div className="models-page"><section className="models-empty-page"><h1>Modelos</h1><p>Seu acesso atual não permite gerenciar modelos de tarefas ou processos.</p></section></div>
 
   const visibleTab = tab === 'tasks' && !canTasks ? 'processes' : tab === 'processes' && !canProcesses ? 'tasks' : tab
 

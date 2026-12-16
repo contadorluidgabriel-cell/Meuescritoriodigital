@@ -1,3 +1,4 @@
+import { canManageRoutineModels } from '../lib/moduleViews.js'
 import {isPortalOwner} from '../lib/portalScope.js'
 import { useEffect, useMemo, useState } from 'react'
 import { hasAnyFinanceAccess, roleLabel } from '../lib/workspaceSync.js'
@@ -10,10 +11,12 @@ const common = {
   clients: item('clientes', 'Clientes', 'clients'),
   tasks: item('tarefas', 'Tarefas', 'tasks'),
   processes: item('processos', 'Processos', 'processes'),
+  models: item('modelos', 'Modelos', 'settings'),
   obligations: item('obrigacoes', 'Obrigações', 'obligations'),
 }
 
 export const pageNames = {
+  modelos: 'Modelos',
   'meu-dia': 'Meu Dia', pendencias: 'Pendências', dashboard: 'Painel do Escritório', calendario: 'Calendário', clientes: 'Clientes', tarefas: 'Tarefas', processos: 'Processos', obrigacoes: 'Obrigações', honorarios: 'Financeiro', equipe: 'Usuários', 'financeiro-parceiro': 'Financeiro compartilhado', configuracoes: 'Configurações', 'modelos-mensagens': 'Modelos de mensagens',
 }
 
@@ -60,6 +63,16 @@ export function navigationGroupsForAccess(access = {}) {
   ]
 }
 
+export function allowedViewsForAccess(access) {
+  const allowed = new Set(navigationGroupsForAccess(access).flatMap(group => group.items.map(([id]) => id)))
+  if (access?.membership?.role !== 'partner') allowed.add('configuracoes')
+  // Routine templates are a child view of Tasks and Processes, never a second sidebar entry.
+  if (canManageRoutineModels(access, 'tasks') || canManageRoutineModels(access, 'processes')) {
+    allowed.add(common.models[0])
+  }
+  return allowed
+}
+
 function mobileItems(access = {}) {
   const groups = navigationGroupsForAccess(access)
   const all = groups.flatMap(group => group.items)
@@ -99,7 +112,7 @@ export function AppSidebar({ currentView, identity, sync, collapsed, notificatio
       <div className="react-nav-stack saas-nav-stack saas-desktop-nav">
         {groups.map(group => <section className="react-nav-group saas-nav-group" key={group.label}>
           <div className="react-nav-title">{group.label}</div>
-          <nav aria-label={group.label}>{group.items.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} onClick={() => go(id)} title={label} key={id}><Icon name={icon} size={18} /><span>{label}</span></button>)}</nav>
+          <nav aria-label={group.label}>{group.items.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} data-view={id} onClick={() => go(id)} title={label} key={id}><Icon name={icon} size={18} /><span>{label}</span></button>)}</nav>
         </section>)}
       </div>
 
@@ -110,7 +123,7 @@ export function AppSidebar({ currentView, identity, sync, collapsed, notificatio
     </aside>
 
     <nav className="saas-mobile-nav app-mobile-nav" aria-label="Navegação principal mobile">
-      {mobile.primary.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} onClick={() => go(id)} aria-current={currentView === id ? 'page' : undefined} key={id}><span className="saas-mobile-nav-icon"><Icon name={icon} size={19} /></span><span className="saas-mobile-nav-label">{label}</span></button>)}
+      {mobile.primary.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} data-view={id} onClick={() => go(id)} aria-current={currentView === id ? 'page' : undefined} key={id}><span className="saas-mobile-nav-icon"><Icon name={icon} size={19} /></span><span className="saas-mobile-nav-label">{label}</span></button>)}
       <button type="button" className={mobileMoreActive || mobileMoreOpen ? 'active' : ''} onClick={() => setMobileMoreOpen(current => !current)} aria-expanded={mobileMoreOpen}><span className="saas-mobile-nav-icon"><Icon name="more" size={20} /></span><span className="saas-mobile-nav-label">Mais</span></button>
     </nav>
 
@@ -119,7 +132,7 @@ export function AppSidebar({ currentView, identity, sync, collapsed, notificatio
       <section className="saas-mobile-more-sheet app-mobile-more-panel" aria-label="Mais módulos">
         <header><div><strong>Mais áreas</strong><small>{access?.workspace?.name || 'Gestão do escritório'}</small></div><button type="button" onClick={() => setMobileMoreOpen(false)} aria-label="Fechar"><Icon name="close" size={18} /></button></header>
         <div className="saas-mobile-more-grid">
-          {mobile.more.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} onClick={() => go(id)} aria-current={currentView === id ? 'page' : undefined} key={id}><span className="saas-mobile-more-icon"><Icon name={icon} size={19} /></span><div><strong>{label}</strong><small>{id === 'processos' ? 'Fluxos e protocolos' : id === 'obrigacoes' ? 'Prazos e entregas' : id === 'honorarios' || id === 'financeiro-parceiro' ? 'Honorários e recebimentos' : id === 'equipe' ? 'Usuários e acessos' : id === 'dashboard' ? 'Saúde e indicadores do escritório' : 'Sistema e preferências'}</small></div></button>)}
+          {mobile.more.map(([id, label, icon]) => <button type="button" className={currentView === id ? 'active' : ''} data-view={id} onClick={() => go(id)} aria-current={currentView === id ? 'page' : undefined} key={id}><span className="saas-mobile-more-icon"><Icon name={icon} size={19} /></span><div><strong>{label}</strong><small>{id === 'processos' ? 'Fluxos e protocolos' : id === 'obrigacoes' ? 'Prazos e entregas' : id === 'honorarios' || id === 'financeiro-parceiro' ? 'Honorários e recebimentos' : id === 'equipe' ? 'Usuários e acessos' : id === 'dashboard' ? 'Saúde e indicadores do escritório' : 'Sistema e preferências'}</small></div></button>)}
         </div>
         <footer><div><span>{String(displayName || 'ME').slice(0, 2).toUpperCase()}</span><div><strong>{displayName}</strong><small>{displayRole} · {sync}</small></div></div><Button variant="secondary" size="sm" icon="logout" onClick={onSignOut}>Sair</Button></footer>
       </section>

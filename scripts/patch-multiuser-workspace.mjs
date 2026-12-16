@@ -16,7 +16,7 @@ export function applyMultiuserWorkspacePatch(root) {
 
     app = replaceOrFail(app,
       "import { AppSidebar, AppTopbar } from './components/AppChrome.jsx'",
-      "import { AppSidebar, AppTopbar, navigationGroupsForAccess } from './components/AppChrome.jsx'\nimport TeamManagement from './components/TeamManagement.jsx'\nimport TeamErrorBoundary from './components/TeamErrorBoundary.jsx'\nimport PartnerFinanceView from './components/PartnerFinanceView.jsx'\nimport InviteSetup from './components/InviteSetup.jsx'\nimport './team-multiuser.css'",
+      "import { AppSidebar, AppTopbar, allowedViewsForAccess } from './components/AppChrome.jsx'\nimport TeamManagement from './components/TeamManagement.jsx'\nimport TeamErrorBoundary from './components/TeamErrorBoundary.jsx'\nimport PartnerFinanceView from './components/PartnerFinanceView.jsx'\nimport InviteSetup from './components/InviteSetup.jsx'\nimport './team-multiuser.css'",
       'imports')
 
     app = replaceOrFail(app,
@@ -26,7 +26,7 @@ export function applyMultiuserWorkspacePatch(root) {
 
     app = replaceOrFail(app,
       "  const [globalQuery, setGlobalQuery] = useState('')",
-      "  const [globalQuery, setGlobalQuery] = useState('')\n  const [inviteSetupOpen, setInviteSetupOpen] = useState(() => new URLSearchParams(window.location.search).get('invite') === '1')\n\n  useEffect(() => {\n    if (!ready || !access?.membership?.role) return\n    const allowed = new Set(navigationGroupsForAccess(access).flatMap(group => group.items.map(([id]) => id)))\n    if (access.membership.role !== 'partner') allowed.add('configuracoes')\n    if (!allowed.has(view)) setView('meu-dia')\n  }, [access?.membership?.role, access?.membership?.permissions, access?.workspace?.id, ready, view])",
+      "  const [globalQuery, setGlobalQuery] = useState('')\n  const [inviteSetupOpen, setInviteSetupOpen] = useState(() => new URLSearchParams(window.location.search).get('invite') === '1')\n\n  useEffect(() => {\n    if (!ready || !access?.membership?.role) return\n    const allowed = allowedViewsForAccess(access)\n    if (!allowed.has(view)) setView('meu-dia')\n  }, [access, ready, view])",
       'route guard')
 
     app = replaceOrFail(app,
