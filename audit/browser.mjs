@@ -1020,7 +1020,11 @@ await check('V16.8.2 models are reachable from desktop, mobile and settings only
   await page.locator('.app-mobile-more-panel').getByRole('button',{name:/^Modelos/}).click()
   await panel.getByRole('button',{name:'+ Novo modelo',exact:true}).waitFor()
   await page.setViewportSize({width:1440,height:900})
+  // Start the collaborator scenario from a clean fixture, not the owner sidebar.
+  await page.goto('http://127.0.0.1:4179/audit.html')
   await page.getByRole('button',{name:'models-nav-collaborator',exact:true}).click()
+  await desktop.locator('.saas-profile small').filter({hasText:/colaborador/i}).waitFor({timeout:5000})
+  console.log('MODELS COLLABORATOR NAV '+JSON.stringify(await desktop.locator('button[title]').evaluateAll(nodes=>nodes.map(n=>n.title))))
   await page.getByRole('heading',{name:'Meu Dia',exact:true}).waitFor()
   await desktop.locator('button[title="Modelos"]').waitFor({state:'detached',timeout:5000})
   assert(await desktop.locator('button[title="Modelos"]').count()===0,'models route leaked to collaborator')
