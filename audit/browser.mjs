@@ -1002,6 +1002,32 @@ await check('V16.8.1 compact communication, custom models, variables and confirm
  }finally{await page.close()}
 })
 
+await check('V16.8.2 models are reachable from desktop, mobile and settings only for owner',async()=>{
+ const page=await browser.newPage({viewport:{width:1440,height:900}})
+ try{
+  await page.goto('http://127.0.0.1:4179/audit.html')
+  await page.getByRole('button',{name:'models-nav-owner',exact:true}).click()
+  const desktop=page.locator('.app-sidebar-desktop')
+  await desktop.getByRole('button',{name:'Modelos',exact:true}).click()
+  const panel=page.getByRole('region',{name:'Modelos de mensagens'})
+  await panel.getByRole('button',{name:'+ Novo modelo',exact:true}).waitFor()
+  await desktop.getByRole('button',{name:'Configurações',exact:true}).click()
+  await page.locator('.med-native-settings').getByRole('button',{name:'Modelos',exact:true}).click()
+  await page.getByRole('button',{name:'Abrir modelos de mensagens',exact:true}).click()
+  await panel.getByRole('button',{name:'+ Novo modelo',exact:true}).waitFor()
+  await page.setViewportSize({width:390,height:844})
+  await page.locator('.app-mobile-nav').getByRole('button',{name:'Mais',exact:true}).click()
+  await page.locator('.app-mobile-more-panel').getByRole('button',{name:/^Modelos/}).click()
+  await panel.getByRole('button',{name:'+ Novo modelo',exact:true}).waitFor()
+  await page.setViewportSize({width:1440,height:900})
+  await page.getByRole('button',{name:'models-nav-collaborator',exact:true}).click()
+  assert(await desktop.getByRole('button',{name:'Modelos',exact:true}).count()===0,'models route leaked to collaborator')
+  await desktop.getByRole('button',{name:'Configurações',exact:true}).click()
+  await page.locator('.med-native-settings').getByRole('button',{name:'Modelos',exact:true}).click()
+  assert(await page.getByRole('button',{name:'Abrir modelos de mensagens',exact:true}).count()===0,'settings exposed models to collaborator')
+ }finally{await page.close()}
+})
+
 await check('V16.6.5 installation guide: Android, iOS, native prompt and no customer data',async()=>{
  for(const [userAgent,title] of [['Mozilla/5.0 (Linux; Android 13) Chrome/130.0.0.0','Instalar no Android'],['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/605.1.15','Instalar no iPhone ou iPad']]){
   const context=await browser.newContext({viewport:{width:390,height:844},userAgent,serviceWorkers:'block'})
