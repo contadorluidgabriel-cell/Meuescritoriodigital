@@ -1,3 +1,4 @@
+import {isPortalOwner} from '../lib/portalScope.js'
 import { useEffect, useMemo, useState } from 'react'
 import { hasAnyFinanceAccess, roleLabel } from '../lib/workspaceSync.js'
 import { Button, Icon } from './ui/SaasUI.jsx'
@@ -13,7 +14,7 @@ const common = {
 }
 
 export const pageNames = {
-  'meu-dia': 'Meu Dia', pendencias: 'Pendências', dashboard: 'Painel do Escritório', calendario: 'Calendário', clientes: 'Clientes', tarefas: 'Tarefas', processos: 'Processos', obrigacoes: 'Obrigações', honorarios: 'Financeiro', equipe: 'Usuários', 'financeiro-parceiro': 'Financeiro compartilhado', configuracoes: 'Configurações',
+  'meu-dia': 'Meu Dia', pendencias: 'Pendências', dashboard: 'Painel do Escritório', calendario: 'Calendário', clientes: 'Clientes', tarefas: 'Tarefas', processos: 'Processos', obrigacoes: 'Obrigações', honorarios: 'Financeiro', equipe: 'Usuários', 'financeiro-parceiro': 'Financeiro compartilhado', configuracoes: 'Configurações', 'modelos-mensagens': 'Modelos de mensagens',
 }
 
 export function navigationGroupsForAccess(access = {}) {
@@ -55,7 +56,7 @@ export function navigationGroupsForAccess(access = {}) {
   return [
     { label: 'Visão geral', items: [common.myDay, common.calendar] },
     { label: 'Operação', items: [common.clients, common.tasks, common.processes, common.obligations] },
-    { label: 'Gestão', items: [item('dashboard', 'Painel do Escritório', 'dashboard'), item('honorarios', 'Financeiro', 'finance'), item('equipe', 'Usuários', 'clients')] },
+    { label: 'Gestão', items: [item('dashboard', 'Painel do Escritório', 'dashboard'), item('honorarios', 'Financeiro', 'finance'), item('equipe', 'Usuários', 'clients'), ...(isPortalOwner(access) ? [item('modelos-mensagens', 'Modelos', 'layers')] : [])] },
   ]
 }
 
