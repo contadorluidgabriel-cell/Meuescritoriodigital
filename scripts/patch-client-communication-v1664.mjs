@@ -5,7 +5,7 @@ export function applyClientCommunicationV1664(root){
  change('App.jsx',s=>{
   s="import {ClientCommunicationProvider} from './components/ClientCommunication.jsx'\nimport MessageModels from './components/MessageModels.jsx'\n"+s
   s=replace(s,'  return <>\n    {inviteSetupOpen','  return <ClientCommunicationProvider access={access} clients={office.clients||[]} office={office}>\n    {inviteSetupOpen')
-  const lines=s.split('\n'),legacy=lines.findIndex(l=>l.includes('<LegacyModule view={view}'));if(legacy<0)throw Error('Models route missing');lines.splice(legacy,0,"      {view === 'modelos' ? <MessageModels key={String(access?.workspace?.id||'')} office={office} access={access} update={update}/> : null}");s=lines.join('\n')
+  const lines=s.split('\n'),legacy=lines.findIndex(l=>l.includes('<LegacyModule view={view}'));if(legacy<0)throw Error('Models route missing');lines[legacy]=lines[legacy].replace("{view !==","{view !== 'modelos-mensagens' && view !==");lines.splice(legacy,0,"      {view === 'modelos-mensagens' ? <MessageModels key={String(access?.workspace?.id||'')} office={office} access={access} update={update} expanded/> : null}");s=lines.join('\n')
   const end=s.lastIndexOf('  </>\n}');if(end<0)throw Error('provider close missing')
   return s.slice(0,end)+'  </ClientCommunicationProvider>\n}'+s.slice(end+'  </>\n}'.length)
  })
