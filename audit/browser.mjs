@@ -1021,6 +1021,7 @@ await check('V16.8.2 models are reachable from desktop, mobile and settings only
   await panel.getByRole('button',{name:'+ Novo modelo',exact:true}).waitFor()
   await page.setViewportSize({width:1440,height:900})
   await page.getByRole('button',{name:'models-nav-collaborator',exact:true}).click()
+  await page.getByRole('heading',{name:'Meu Dia',exact:true}).waitFor()
   assert(await desktop.getByRole('button',{name:'Modelos',exact:true}).count()===0,'models route leaked to collaborator')
   await desktop.getByRole('button',{name:'Configurações',exact:true}).click()
   await page.locator('.med-native-settings').getByRole('button',{name:'Modelos',exact:true}).click()
